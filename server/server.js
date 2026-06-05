@@ -48,15 +48,15 @@ const limiter = rateLimit({
 app.use('/api/', limiter);
 
 // Body parsing middleware
-app.use(express.json({ 
+app.use(express.json({
   limit: '10mb',
   verify: (req, res, buf) => {
     req.rawBody = buf;
   }
 }));
-app.use(express.urlencoded({ 
-  extended: true, 
-  limit: '10mb' 
+app.use(express.urlencoded({
+  extended: true,
+  limit: '10mb'
 }));
 
 // Static files middleware
@@ -144,7 +144,7 @@ app.use('/api', (req, res) => {
     availableEndpoints: [
       '/api/health',
       '/api/auth/*',
-      '/api/complaints/*', 
+      '/api/complaints/*',
       '/api/users/*',
       '/api/admin/*'
     ]
@@ -159,7 +159,7 @@ app.get('/', (req, res) => {
     description: 'Empowering citizens to report and track civic issues in their communities',
     features: [
       '🔐 Secure Authentication System',
-      '📝 Complaint Management', 
+      '📝 Complaint Management',
       '🏢 Department Integration',
       '🔔 Real-time Notifications',
       '📊 Analytics Dashboard',
@@ -237,7 +237,7 @@ app.use((err, req, res, next) => {
   res.status(err.statusCode || 500).json({
     success: false,
     message: err.message || 'Internal Server Error',
-    ...(process.env.NODE_ENV === 'development' && { 
+    ...(process.env.NODE_ENV === 'development' && {
       stack: err.stack,
       error: err
     })
@@ -260,24 +260,21 @@ const server = app.listen(PORT, () => {
 🚀 ResolveIT Backend Server Started Successfully!
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 📡 Server Details:
-   🌐 Port: ${PORT}
-   🌍 Environment: ${process.env.NODE_ENV || 'development'}
-   🔗 Base URL: http://localhost:${PORT}
-   🏥 Health Check: http://localhost:${PORT}/api/health
-   📖 API Docs: http://localhost:${PORT}/api
+   Port: ${PORT}
+   Environment: ${process.env.NODE_ENV || 'development'}
+   Base URL: http://localhost:${PORT}
+   Health Check: http://localhost:${PORT}/api/health
+   API Docs: http://localhost:${PORT}/api
 
-📊 Features Enabled:
-   ✅ MongoDB Database Connection
-   ✅ JWT Authentication System  
-   ✅ File Upload Support
-   ✅ Rate Limiting Protection
-   ✅ CORS Configuration
-   ✅ Request Validation
-   ✅ Error Handling
-
-🎯 Ready for Smart India Hackathon 2025!
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📅 Started at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+Features Enabled:
+   MongoDB Database Connection
+   JWT Authentication System  
+   File Upload Support
+   Rate Limiting Protection
+   CORS Configuration
+   Request Validation
+   Error Handling
+Started at: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
   `);
 });
 
@@ -285,7 +282,7 @@ const server = app.listen(PORT, () => {
 process.on('SIGTERM', () => {
   console.log('🛑 SIGTERM received. Shutting down gracefully...');
   server.close(() => {
-    console.log('✅ Server closed successfully');
+    console.log('Server closed successfully');
     process.exit(0);
   });
 });
