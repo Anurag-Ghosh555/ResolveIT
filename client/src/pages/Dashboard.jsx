@@ -1,790 +1,326 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import Navbar from '../components/Navbar'
+import ComplaintCard from '../components/ComplaintCard'
 import { usersAPI } from '../services/api'
+
+const DEFAULT_USER = {
+  name: 'Anurag Ghosh',
+  email: 'ag9490@srmist.edu.in',
+  avatar: 'AG',
+  complaintsSubmitted: 24,
+  complaintsResolved: 18,
+  complaintsInProgress: 2,
+  complaintsPending: 4,
+  reputation: 847,
+  joinedDate: '2024-01-15T00:00:00Z',
+}
+
+const MOCK_NOTIFICATIONS = [
+  { id: 1, icon: '✅', title: 'Issue Resolved: Pothole on MG Road', body: 'The Roads Department has marked your complaint (RIT-20240312) as resolved. Rate your experience?', time: '2 hours ago', unread: true },
+  { id: 2, icon: '🔔', title: 'Status Update: Street Light Complaint', body: 'Your complaint (RIT-20240318) has been assigned to Technician Rajan. Expected fix: within 48 hours.', time: '1 day ago', unread: true },
+  { id: 3, icon: '👍', title: 'Community Upvote Milestone', body: 'Your report about Drainage on 5th Cross reached 50 upvotes! It has been escalated for priority review.', time: '2 days ago', unread: true },
+  { id: 4, icon: '🤖', title: 'AI Duplicate Detected', body: 'A similar report exists for water leakage in your area. Your report has been merged and you\'ll receive shared updates.', time: '4 days ago', unread: false },
+  { id: 5, icon: '⭐', title: 'Reputation Milestone: 800 Points!', body: 'You\'ve earned 800 reputation points. You\'re now a Civic Champion. New privileges unlocked!', time: '1 week ago', unread: false },
+]
+
+const MOCK_COMPLAINTS = [
+  { id: 'RIT-001', trackingId: 'RIT-20240312', title: 'Pothole on MG Road', category: 'roads', area: 'Downtown', dept: 'Roads Department', priority: 'critical', status: 'resolved', votes: 247, time: '2h ago', progress: 100 },
+  { id: 'RIT-002', trackingId: 'RIT-20240318', title: 'Street light not working near City Park', category: 'electricity', area: 'North Zone', dept: 'Electricity Department', priority: 'high', status: 'progress', votes: 134, time: '1d ago', progress: 60 },
+  { id: 'RIT-003', trackingId: 'RIT-20240320', title: 'Overflowing drainage on 5th Cross', category: 'sanitation', area: 'South Zone', dept: 'Drainage Department', priority: 'critical', status: 'pending', votes: 312, time: '3d ago', progress: 15 },
+  { id: 'RIT-004', trackingId: 'RIT-20240319', title: 'Garbage pile near central bus stand', category: 'sanitation', area: 'Central', dept: 'Sanitation Department', priority: 'high', status: 'resolved', votes: 98, time: '5d ago', progress: 100 },
+  { id: 'RIT-005', trackingId: 'RIT-20240321', title: 'Water supply disruption — 3rd sector', category: 'water', area: 'East District', dept: 'Water Board', priority: 'critical', status: 'progress', votes: 521, time: '1d ago', progress: 45 },
+  { id: 'RIT-006', trackingId: 'RIT-20240322', title: 'Broken park bench and pathways', category: 'other', area: 'West District', dept: 'Parks Department', priority: 'medium', status: 'pending', votes: 67, time: '4d ago', progress: 0 },
+]
+
+const TABS = ['overview', 'complaints', 'notifications', 'profile']
 
 export default function Dashboard() {
   const navigate = useNavigate()
-  const [user, setUser] = useState(() => {
-    try {
-      const stored = localStorage.getItem('user')
-      return stored ? JSON.parse(stored) : {
-        name: "Anurag Ghosh",
-        email: "ag9490@srmist.edu.in",
-        avatar: "AG",
-        complaintsSubmitted: 0,
-        complaintsResolved: 0,
-        complaintsInProgress: 0,
-        complaintsPending: 0,
-        reputation: 0,
-        joinedDate: new Date().toISOString()
-      }
-    } catch {
-      return {
-        name: "Anurag Ghosh",
-        email: "ag9490@srmist.edu.in",
-        avatar: "AG",
-        complaintsSubmitted: 0,
-        complaintsResolved: 0,
-        complaintsInProgress: 0,
-        complaintsPending: 0,
-        reputation: 0,
-        joinedDate: new Date().toISOString()
-      }
-    }
-  })
+  const [searchParams] = useSearchParams()
 
-  const [recentComplaints, setRecentComplaints] = useState([])
-  const [notifications, setNotifications] = useState([])
-  const [hoveredStat, setHoveredStat] = useState(null)
+  const [user, setUser] = useState(() => {
+    try { const s = localStorage.getItem('user'); return s ? JSON.parse(s) : DEFAULT_USER }
+    catch { return DEFAULT_USER }
+  })
+  const [recentComplaints, setRecentComplaints] = useState(MOCK_COMPLAINTS)
+  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS)
   const [activeTab, setActiveTab] = useState('overview')
   const [isLoading, setIsLoading] = useState(true)
 
+  // Read ?tab=... from URL
+  useEffect(() => {
+    const tab = searchParams.get('tab')
+    if (tab && TABS.includes(tab)) setActiveTab(tab)
+  }, [searchParams])
+
+  // Fetch real data
   useEffect(() => {
     const token = localStorage.getItem('authToken')
-    if (!token) {
-      navigate('/login')
-      return
-    }
+    if (!token) { navigate('/login'); return }
 
     const fetchData = async () => {
       try {
         setIsLoading(true)
         const profileRes = await usersAPI.getProfile()
-        const fetchedUser = profileRes.data.data.user
-        
+        const fu = profileRes.data.data.user
+
         const complaintsRes = await usersAPI.getComplaints()
-        const fetchedComplaints = complaintsRes.data.data.complaints.map(c => {
-          let displayStatus = c.status;
-          if (c.status === 'in_progress') displayStatus = 'In Progress';
-          else if (c.status === 'pending') displayStatus = 'Pending';
-          else if (c.status === 'resolved') displayStatus = 'Resolved';
-          else if (c.status === 'rejected') displayStatus = 'Rejected';
-          else if (c.status === 'closed') displayStatus = 'Closed';
+        const fc = complaintsRes.data.data.complaints.map(c => ({
+          id: c.id || c._id,
+          trackingId: c.trackingId,
+          title: c.title,
+          category: c.category,
+          area: c.area || 'Central',
+          dept: c.assignedTo || 'Unassigned',
+          status: c.status,
+          priority: c.priority,
+          votes: c.upvotes || 0,
+          time: c.createdAt ? c.createdAt.split('T')[0] : 'N/A',
+          progress: c.status === 'resolved' ? 100 : c.status === 'in_progress' ? 55 : 10,
+        }))
 
-          let displayPriority = c.priority;
-          if (c.priority === 'low') displayPriority = 'Low';
-          else if (c.priority === 'medium') displayPriority = 'Medium';
-          else if (c.priority === 'high') displayPriority = 'High';
-          else if (c.priority === 'critical') displayPriority = 'Critical';
-
-          const categoryMap = {
-            roads: 'Roads',
-            water: 'Water',
-            electricity: 'Electricity',
-            sanitation: 'Sanitation',
-            safety: 'Safety',
-            other: 'Other'
-          };
-          const displayCategory = categoryMap[c.category] || 'Other';
-
-          return {
-            id: c.id || c._id,
-            title: c.title,
-            status: displayStatus,
-            priority: displayPriority,
-            category: displayCategory,
-            submittedDate: c.createdAt ? c.createdAt.split('T')[0] : 'N/A',
-            lastUpdate: c.updatedAt ? c.updatedAt.split('T')[0] : 'N/A',
-            department: c.assignedTo || 'Unassigned',
-            upvotes: c.upvotes || 0,
-            trackingId: c.trackingId
-          }
-        })
-
-        const notificationsRes = await usersAPI.getNotifications()
-        const fetchedNotifications = notificationsRes.data.data.notifications.map(n => ({
+        const notifRes = await usersAPI.getNotifications()
+        const fn = notifRes.data.data.notifications.map(n => ({
           id: n._id,
-          message: n.message,
+          icon: n.type.includes('resolve') ? '✅' : n.type.includes('upvote') ? '👍' : '🔔',
+          title: n.message,
+          body: '',
           time: n.timeAgo || 'Just now',
-          type: n.type.includes('resolve') ? 'resolved' : n.type.includes('upvote') ? 'community' : 'update',
-          read: n.isRead
+          unread: !n.isRead,
         }))
 
         const updatedUser = {
-          ...fetchedUser,
-          avatar: fetchedUser.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2),
-          joinedDate: fetchedUser.createdAt || new Date().toISOString(),
-          complaintsSubmitted: complaintsRes.data.data.summary.total || 0,
-          complaintsResolved: complaintsRes.data.data.summary.resolved || 0,
-          complaintsInProgress: complaintsRes.data.data.summary.inProgress || 0,
-          complaintsPending: complaintsRes.data.data.summary.pending || 0
+          ...fu,
+          avatar: fu.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2),
+          joinedDate: fu.createdAt || new Date().toISOString(),
+          complaintsSubmitted: complaintsRes.data.data.summary?.total || fc.length,
+          complaintsResolved: complaintsRes.data.data.summary?.resolved || 0,
+          complaintsInProgress: complaintsRes.data.data.summary?.inProgress || 0,
+          complaintsPending: complaintsRes.data.data.summary?.pending || 0,
+          reputation: fu.reputation || 0,
         }
         setUser(updatedUser)
         localStorage.setItem('user', JSON.stringify(updatedUser))
-
-        setRecentComplaints(fetchedComplaints)
-        setNotifications(fetchedNotifications)
-      } catch (error) {
-        console.error('Error loading dashboard data:', error)
-        if (error.response?.status === 401) {
-          navigate('/login')
-        }
+        setRecentComplaints(fc.length ? fc : MOCK_COMPLAINTS)
+        setNotifications(fn.length ? fn : MOCK_NOTIFICATIONS)
+      } catch (err) {
+        if (err.response?.status === 401) navigate('/login')
+        // else use mocks already set
       } finally {
         setIsLoading(false)
       }
     }
-
     fetchData()
   }, [navigate])
 
-  const categoriesList = ['Roads', 'Water', 'Electricity', 'Sanitation', 'Other']
-  const prioritiesList = ['High', 'Medium', 'Low', 'Critical']
-  
-  const getCategoriesCount = (statusFilter) => {
-    const counts = {}
-    categoriesList.forEach(c => counts[c] = 0)
-    
-    recentComplaints
-      .filter(c => !statusFilter || c.status.toLowerCase() === statusFilter.toLowerCase())
-      .forEach(c => {
-        if (counts[c.category] !== undefined) counts[c.category]++
-        else counts['Other']++
-      })
-    
-    return [
-      { name: 'Roads', value: counts['Roads'] || 0, color: '#2B7A78' },
-      { name: 'Water', value: counts['Water'] || 0, color: '#3AAFA9' },
-      { name: 'Electricity', value: counts['Electricity'] || 0, color: '#17252A' },
-      { name: 'Sanitation', value: counts['Sanitation'] || 0, color: '#DEF2F1' }
-    ]
-  }
+  const unreadCount = notifications.filter(n => n.unread).length
 
-  const getPrioritiesCount = (statusFilter) => {
-    const counts = {}
-    prioritiesList.forEach(p => counts[p] = 0)
-    
-    recentComplaints
-      .filter(c => !statusFilter || c.status.toLowerCase() === statusFilter.toLowerCase())
-      .forEach(c => {
-        if (counts[c.priority] !== undefined) counts[c.priority]++
-      })
-    
-    return [
-      { name: 'High', value: counts['High'] || 0, color: '#17252A' },
-      { name: 'Medium', value: counts['Medium'] || 0, color: '#2B7A78' },
-      { name: 'Low', value: counts['Low'] || 0, color: '#3AAFA9' }
-    ]
-  }
+  /* ---- profile form state ---- */
+  const [profileForm, setProfileForm] = useState({ name: user.name, phone: '', area: 'Tamil Nadu', lang: 'English' })
+  const [emailNotif, setEmailNotif] = useState(true)
+  const [smsNotif, setSmsNotif] = useState(false)
+  const [communityNotif, setCommunityNotif] = useState(true)
 
-  const graphData = {
-    submitted: {
-      categories: getCategoriesCount(null),
-      priorities: getPrioritiesCount(null)
-    },
-    resolved: {
-      categories: getCategoriesCount('resolved'),
-      priorities: getPrioritiesCount('resolved')
-    },
-    inProgress: {
-      categories: getCategoriesCount('in progress'),
-      priorities: getPrioritiesCount('in progress')
-    },
-    pending: {
-      categories: getCategoriesCount('pending'),
-      priorities: getPrioritiesCount('pending')
-    }
-  }
-
-  const getStatusColor = (status) => {
-    switch (status.toLowerCase()) {
-      case 'resolved': return { bg: '#2B7A78', text: 'white' }
-      case 'in progress': return { bg: '#3AAFA9', text: 'white' }
-      case 'pending': return { bg: '#DEF2F1', text: '#17252A' }
-      default: return { bg: '#DEF2F1', text: '#17252A' }
-    }
-  }
-
-  const getPriorityColor = (priority) => {
-    switch (priority.toLowerCase()) {
-      case 'high': return { bg: '#17252A', text: 'white' }
-      case 'medium': return { bg: '#2B7A78', text: 'white' }
-      case 'low': return { bg: '#3AAFA9', text: 'white' }
-      default: return { bg: '#DEF2F1', text: '#17252A' }
-    }
-  }
-
-  const tabs = [
-    { id: 'overview', name: 'Overview', icon: 'fas fa-chart-pie' },
-    { id: 'complaints', name: 'My Complaints', icon: 'fas fa-clipboard-list' },
-    { id: 'notifications', name: 'Notifications', icon: 'fas fa-bell' },
-    { id: 'profile', name: 'Profile', icon: 'fas fa-user-cog' }
-  ]
-
-  // Graph components
-  const BarChart = ({ data, title, type }) => {
-    const maxValue = Math.max(...data.map(item => item.value))
-    
+  if (isLoading) {
     return (
-      <div className="p-4 bg-white rounded-xl shadow-lg border border-gray-200">
-        <h4 className="text-sm font-bold text-gray-800 mb-3 text-center">{title}</h4>
-        <div className="space-y-2">
-          {data.map((item, index) => (
-            <div key={index} className="flex items-center space-x-2">
-              <div className="w-16 text-xs text-gray-600 font-medium">{item.name}</div>
-              <div className="flex-1 bg-gray-100 rounded-full h-4 relative overflow-hidden">
-                <div 
-                  className="h-full rounded-full transition-all duration-500 flex items-center justify-end pr-1"
-                  style={{ 
-                    width: `${(item.value / maxValue) * 100}%`,
-                    backgroundColor: item.color === '#DEF2F1' ? '#3AAFA9' : item.color
-                  }}
-                >
-                  <span className="text-xs font-bold text-white">{item.value}</span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  const DonutChart = ({ data, title }) => {
-    const total = data.reduce((sum, item) => sum + item.value, 0)
-    let cumulativePercentage = 0
-    
-    return (
-      <div className="p-4 bg-white rounded-xl shadow-lg border border-gray-200">
-        <h4 className="text-sm font-bold text-gray-800 mb-3 text-center">{title}</h4>
-        <div className="flex items-center space-x-4">
-          <div className="relative">
-            <svg width="80" height="80" className="transform -rotate-90">
-              <circle cx="40" cy="40" r="30" fill="none" stroke="#f3f4f6" strokeWidth="8"/>
-              {data.map((item, index) => {
-                const percentage = (item.value / total) * 100
-                const strokeDasharray = `${percentage * 1.884} 188.4` // 2 * π * 30 = 188.4
-                const strokeDashoffset = -(cumulativePercentage * 1.884)
-                cumulativePercentage += percentage
-                
-                return (
-                  <circle
-                    key={index}
-                    cx="40"
-                    cy="40"
-                    r="30"
-                    fill="none"
-                    stroke={item.color === '#DEF2F1' ? '#3AAFA9' : item.color}
-                    strokeWidth="8"
-                    strokeDasharray={strokeDasharray}
-                    strokeDashoffset={strokeDashoffset}
-                    className="transition-all duration-500"
-                  />
-                )
-              })}
-            </svg>
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className="text-lg font-bold text-gray-800">{total}</span>
-            </div>
-          </div>
-          <div className="space-y-1">
-            {data.map((item, index) => (
-              <div key={index} className="flex items-center space-x-2">
-                <div 
-                  className="w-3 h-3 rounded-full"
-                  style={{ backgroundColor: item.color === '#DEF2F1' ? '#3AAFA9' : item.color }}
-                ></div>
-                <span className="text-xs text-gray-600">{item.name}: {item.value}</span>
-              </div>
-            ))}
-          </div>
+      <div style={{ minHeight: '100vh', background: 'var(--teal-deep)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div className="spinner" style={{ width: 36, height: 36, margin: '0 auto 16px' }}></div>
+          <p style={{ color: 'var(--white-muted)', fontSize: 14 }}>Loading dashboard…</p>
         </div>
       </div>
     )
   }
 
   return (
-    <div 
-      className="min-h-screen"
-      style={{ background: `linear-gradient(to br, #DEF2F1, #3AAFA9)` }}
-    >
-      <Navbar />
-      
-      <div className="max-w-7xl mx-auto p-6">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="bg-white/90 backdrop-blur-lg rounded-3xl shadow-xl border border-gray-200/50 p-8">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-6">
-                <div className="relative">
-                  <div 
-                    className="w-20 h-20 rounded-full flex items-center justify-center text-white text-2xl font-bold shadow-lg"
-                    style={{ background: `linear-gradient(to r, #17252A, #2B7A78)` }}
-                  >
-                    {user.avatar}
-                  </div>
-                  <div 
-                    className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full border-4 border-white animate-pulse"
-                    style={{ backgroundColor: '#3AAFA9' }}
-                  ></div>
-                </div>
-                <div>
-                  <h1 
-                    className="text-3xl font-bold"
-                    style={{ color: '#17252A' }}
-                  >
-                    Welcome back, {user.name}!
-                  </h1>
-                  <p className="text-gray-600 mt-1 flex items-center">
-                    <i className="fas fa-calendar-alt mr-2"></i>
-                    Member since {new Date(user.joinedDate).toLocaleDateString()}
-                  </p>
-                  <div className="flex items-center space-x-4 mt-2">
-                    <div className="flex items-center space-x-1">
-                      <i className="fas fa-star" style={{ color: '#2B7A78' }}></i>
-                      <span className="text-sm font-semibold text-gray-700">{user.reputation} Reputation</span>
-                    </div>
-                    <div className="w-2 h-2 bg-gray-300 rounded-full"></div>
-                    <span className="text-sm text-gray-600 flex items-center">
-                      <i className="fas fa-shield-check mr-1" style={{ color: '#3AAFA9' }}></i>
-                      Active Citizen
-                    </span>
-                  </div>
-                </div>
+    <div style={{ minHeight: '100vh', background: 'var(--teal-deep)', position: 'relative' }}>
+      <div className="bg-orbs"><div className="orb orb-1"></div><div className="orb orb-2"></div><div className="orb orb-3"></div></div>
+      <div className="bg-grid"></div>
+
+      <div style={{ position: 'relative', zIndex: 1, paddingTop: 80 }}>
+        <Navbar />
+
+        <div className="container" style={{ paddingTop: 40, paddingBottom: 60 }}>
+
+          {/* ===== HEADER ===== */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32, flexWrap: 'wrap', gap: 16 }}>
+            <div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800 }}>
+                Welcome back, <span className="gradient-text">{user.name?.split(' ')[0]}</span> 👋
               </div>
-              <div className="text-right">
-                <button 
-                  className="px-6 py-3 text-white font-semibold rounded-xl transform hover:scale-105 hover:shadow-lg transition-all duration-300 relative overflow-hidden group"
-                  style={{ background: `linear-gradient(to r, #17252A, #2B7A78)` }}
-                >
-                  <span className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700"></span>
-                  <span className="relative flex items-center space-x-2">
-                    <i className="fas fa-plus-circle"></i>
-                    <span>New Complaint</span>
-                  </span>
-                </button>
+              <div style={{ fontSize: 14, color: 'var(--white-muted)', marginTop: 4 }}>
+                Civic Contributor · Member since {new Date(user.joinedDate).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
               </div>
             </div>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+              <div className="rep-badge">⭐ {user.reputation} Reputation</div>
+              <Link to="/submit" style={{ textDecoration: 'none' }}>
+                <button className="btn btn-primary">+ New Report</button>
+              </Link>
+            </div>
           </div>
-        </div>
 
-        {/* Stats Cards with Hover Graphs */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8 relative">
-          {[
-            { 
-              label: 'Total Submitted', 
-              value: user.complaintsSubmitted, 
-              icon: 'fas fa-file-alt', 
-              color: '#2B7A78',
-              change: '+2 this month',
-              key: 'submitted'
-            },
-            { 
-              label: 'Resolved', 
-              value: user.complaintsResolved, 
-              icon: 'fas fa-check-circle', 
-              color: '#3AAFA9',
-              change: '+3 this month',
-              key: 'resolved'
-            },
-            { 
-              label: 'In Progress', 
-              value: user.complaintsInProgress, 
-              icon: 'fas fa-cog', 
-              color: '#17252A',
-              change: 'Avg 5 days',
-              key: 'inProgress'
-            },
-            { 
-              label: 'Pending', 
-              value: user.complaintsPending, 
-              icon: 'fas fa-clock', 
-              color: '#17252A',
-              change: 'Needs attention',
-              key: 'pending'
-            }
-          ].map((stat, index) => (
-            <div 
-              key={index} 
-              className="group bg-white/90 backdrop-blur-lg rounded-2xl p-6 shadow-lg hover:shadow-xl border border-gray-200/50 transform hover:-translate-y-2 transition-all duration-300 relative"
-              onMouseEnter={() => setHoveredStat(stat.key)}
-              onMouseLeave={() => setHoveredStat(null)}
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div 
-                  className="p-3 rounded-xl text-3xl group-hover:scale-110 transition-transform duration-300"
-                  style={{ backgroundColor: `${stat.color}20` }}
-                >
-                  <i className={stat.icon} style={{ color: stat.color }}></i>
-                </div>
-                <div 
-                  className="text-2xl font-bold group-hover:scale-110 transition-transform duration-300"
-                  style={{ color: stat.color }}
-                >
-                  {stat.value}
-                </div>
+          {/* ===== METRIC CARDS ===== */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 32 }}>
+            {[
+              { icon: '📋', num: user.complaintsSubmitted, label: 'Issues Submitted', color: 'var(--cyan)' },
+              { icon: '✅', num: user.complaintsResolved,  label: 'Resolved',          color: 'var(--status-resolved)' },
+              { icon: '⏳', num: user.complaintsPending,   label: 'Pending',           color: 'var(--status-pending)' },
+              { icon: '⭐', num: user.reputation,          label: 'Reputation',        color: 'var(--priority-high)' },
+            ].map((m, i) => (
+              <div key={i} className="metric-card">
+                <div style={{ fontSize: 22, marginBottom: 12 }}>{m.icon}</div>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontWeight: 800, lineHeight: 1, marginBottom: 4, color: m.color }}>{m.num}</div>
+                <div style={{ fontSize: 13, color: 'var(--white-muted)' }}>{m.label}</div>
               </div>
+            ))}
+          </div>
+
+          {/* ===== TAB BAR ===== */}
+          <div className="tab-bar" style={{ marginBottom: 24 }}>
+            {[
+              { id: 'overview',       label: 'Overview' },
+              { id: 'complaints',     label: 'My Complaints' },
+              { id: 'notifications',  label: <>Notifications{unreadCount > 0 && <span style={{ background: 'var(--priority-critical)', color: 'white', fontSize: 10, padding: '1px 5px', borderRadius: 10, marginLeft: 6 }}>{unreadCount}</span>}</> },
+              { id: 'profile',        label: 'Profile' },
+            ].map(tab => (
+              <button key={tab.id} className={`tab-btn${activeTab === tab.id ? ' active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}>
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* ===== OVERVIEW TAB ===== */}
+          {activeTab === 'overview' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 24 }}>
+              {/* Left: Recent Activity */}
               <div>
-                <h3 className="font-semibold text-gray-700 mb-1">{stat.label}</h3>
-                <p className="text-xs font-medium" style={{ color: stat.color }}>
-                  <i className="fas fa-chart-line mr-1"></i>
-                  {stat.change}
-                </p>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 700 }}>Recent Activity</h3>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setActiveTab('complaints')}>View all</button>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {recentComplaints.slice(0, 4).map((c, i) => {
+                    const dotColor = c.status === 'resolved' ? 'var(--status-resolved)' : c.status === 'progress' || c.status === 'In Progress' || c.status === 'in_progress' ? 'var(--status-progress)' : 'var(--status-pending)'
+                    const badgeCls = c.status === 'resolved' || c.status === 'Resolved' ? 'badge-resolved' : c.status === 'progress' || c.status === 'In Progress' || c.status === 'in_progress' ? 'badge-progress' : 'badge-pending'
+                    const badgeLabel = c.status === 'resolved' || c.status === 'Resolved' ? 'Resolved' : c.status === 'progress' || c.status === 'in_progress' ? 'In Progress' : c.status === 'In Progress' ? 'In Progress' : 'Pending'
+                    return (
+                      <div key={c.id} className="activity-item">
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 4 }}>
+                          <span className="dot" style={{ background: dotColor }}></span>
+                          {i < 3 && <div className="activity-line"></div>}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{c.title}</div>
+                          <div style={{ fontSize: 12, color: 'var(--white-muted)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span className={`badge ${badgeCls}`}>{badgeLabel}</span>
+                            <span>{c.dept || c.department}</span>
+                            <span>{c.time}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
 
-              {/* Hover Graph Overlay */}
-              {hoveredStat === stat.key && (
-                <div className="absolute top-0 left-0 w-full h-full bg-white/95 backdrop-blur-sm rounded-2xl p-4 z-10 animate-fade-in">
-                  <div className="grid grid-cols-1 gap-4 h-full">
-                    <DonutChart 
-                      data={graphData[stat.key].categories} 
-                      title="By Category"
-                    />
-                    <BarChart 
-                      data={graphData[stat.key].priorities} 
-                      title="By Priority"
-                      type="priority"
-                    />
+              {/* Right: Quick Stats */}
+              <div>
+                <div style={{ marginBottom: 16 }}>
+                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 700 }}>Quick Stats</h3>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {[
+                    { label: 'Resolution Rate', val: `${user.complaintsSubmitted > 0 ? Math.round((user.complaintsResolved / user.complaintsSubmitted) * 100) : 75}%`, pct: user.complaintsSubmitted > 0 ? (user.complaintsResolved / user.complaintsSubmitted) * 100 : 75, color: 'var(--status-resolved)' },
+                    { label: 'Avg. Resolution Time', val: '3.8 days', pct: 60, color: 'var(--cyan)' },
+                    { label: 'Community Upvotes Received', val: '312', pct: 90, fillGrad: 'linear-gradient(90deg, var(--priority-high), var(--priority-critical))' },
+                  ].map(stat => (
+                    <div key={stat.label} className="glass-card" style={{ padding: 16 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
+                        <span>{stat.label}</span>
+                        <span style={{ color: stat.color || 'var(--priority-high)', fontWeight: 700 }}>{stat.val}</span>
+                      </div>
+                      <div className="progress-bar" style={{ height: 5 }}>
+                        <div className="progress-fill" style={{ width: `${stat.pct}%`, background: stat.fillGrad || undefined }}></div>
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Mini bar chart */}
+                  <div className="glass-card" style={{ padding: 16 }}>
+                    <div style={{ fontSize: 12, color: 'var(--white-muted)', marginBottom: 10 }}>Monthly Submissions</div>
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 50 }}>
+                      {[40, 70, 55, 90, 100, 80].map((h, i) => (
+                        <div key={i} style={{
+                          flex: 1, borderRadius: '4px 4px 0 0',
+                          background: i === 4 ? 'linear-gradient(180deg, var(--cyan), var(--cyan-dim))' : 'var(--cyan-pale)',
+                          height: `${h}%`,
+                        }}></div>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                      {['N','D','J','F','M','A'].map((m, i) => (
+                        <div key={m} style={{ flex: 1, textAlign: 'center', fontSize: 9, color: i === 4 ? 'var(--cyan)' : 'var(--white-muted)' }}>{m}</div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===== COMPLAINTS TAB ===== */}
+          {activeTab === 'complaints' && (
+            <div>
+              <div style={{ marginBottom: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 700 }}>My Complaints</h3>
+                <Link to="/submit" style={{ textDecoration: 'none' }}>
+                  <button className="btn btn-primary btn-sm">+ New Report</button>
+                </Link>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 20 }}>
+                {recentComplaints.map((c, i) => (
+                  <div key={c.id} style={{ animation: `fadeInUp 0.4s ease ${i * 0.06}s both` }}>
+                    <ComplaintCard c={c} onUp={() => {}} />
+                  </div>
+                ))}
+              </div>
+              {recentComplaints.length === 0 && (
+                <div style={{ textAlign: 'center', padding: '60px 0' }}>
+                  <div className="glass-card" style={{ padding: 40, maxWidth: 400, margin: '0 auto' }}>
+                    <div style={{ fontSize: 48, marginBottom: 16 }}>📋</div>
+                    <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, marginBottom: 8 }}>No Complaints Yet</h3>
+                    <p style={{ color: 'var(--white-muted)', fontSize: 14, marginBottom: 20 }}>Start by reporting a civic issue in your area.</p>
+                    <Link to="/submit" style={{ textDecoration: 'none' }}>
+                      <button className="btn btn-primary">Report an Issue</button>
+                    </Link>
                   </div>
                 </div>
               )}
             </div>
-          ))}
-        </div>
-
-        {/* Tab Navigation - FIXED TO MATCH NAVBAR LOGO STYLE */}
-        <div className="bg-white/90 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200/50 mb-8">
-          <div className="flex space-x-1 p-2">
-            {tabs.map((tab) => (
-              <div key={tab.id} className="flex-1">
-                <button
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center justify-center space-x-2 py-3 px-4 rounded-xl font-bold transition-all duration-300 group relative ${
-                    activeTab === tab.id
-                      ? 'transform scale-105'
-                      : 'text-gray-700 hover:bg-gray-100 hover:text-gray-800'
-                  }`}
-                >
-                  {/* Active tab styling - matches navbar logo */}
-                  {activeTab === tab.id && (
-                    <>
-                      <div 
-                        className="absolute inset-0 rounded-lg blur-sm opacity-70 group-hover:opacity-100 transition-all duration-300"
-                        style={{
-                          background: `linear-gradient(to right, #17252A, #2B7A78)`
-                        }}
-                      ></div>
-                      <div 
-                        className="absolute inset-0 text-white font-bold rounded-lg transform transition-all duration-300 flex items-center justify-center space-x-2"
-                        style={{
-                          background: `linear-gradient(to right, #17252A, #2B7A78)`
-                        }}
-                      >
-                        <i className={`${tab.icon} text-lg`}></i>
-                        <span>{tab.name}</span>
-                      </div>
-                    </>
-                  )}
-                  
-                  {/* Inactive tab content */}
-                  <div className={`flex items-center space-x-2 ${activeTab === tab.id ? 'opacity-0' : 'opacity-100'}`}>
-                    <i className={`${tab.icon} text-lg`}></i>
-                    <span>{tab.name}</span>
-                  </div>
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Tab Content */}
-        <div className="animate-fade-in">
-          {activeTab === 'overview' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-              {/* Recent Activity */}
-              <div className="lg:col-span-2">
-                <div className="bg-white/90 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200/50 p-6">
-                  <h3 className="text-xl font-bold text-gray-800 mb-6 flex items-center">
-                    <i className="fas fa-chart-line mr-3 text-2xl" style={{ color: '#2B7A78' }}></i>
-                    Recent Activity
-                  </h3>
-                  <div className="space-y-4">
-                    {recentComplaints.slice(0, 3).map((complaint) => {
-                      const statusStyle = getStatusColor(complaint.status)
-                      const priorityStyle = getPriorityColor(complaint.priority)
-                      return (
-                        <div key={complaint.id} className="group p-4 rounded-xl hover:bg-gray-50 transition-colors duration-300 border border-gray-100">
-                          <div className="flex items-center justify-between mb-2">
-                            <h4 className="font-semibold text-gray-800 group-hover:text-blue-600 transition-colors duration-300 flex items-center">
-                              <i className="fas fa-file-alt mr-2" style={{ color: '#2B7A78' }}></i>
-                              {complaint.title}
-                            </h4>
-                            <div className="flex space-x-2">
-                              <span 
-                                className="px-2 py-1 text-xs font-semibold rounded-full"
-                                style={{ 
-                                  backgroundColor: statusStyle.bg, 
-                                  color: statusStyle.text 
-                                }}
-                              >
-                                {complaint.status}
-                              </span>
-                              <span 
-                                className="px-2 py-1 text-xs font-semibold rounded-full"
-                                style={{ 
-                                  backgroundColor: priorityStyle.bg, 
-                                  color: priorityStyle.text 
-                                }}
-                              >
-                                {complaint.priority}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex items-center space-x-4 text-sm text-gray-600">
-                            <span className="flex items-center">
-                              <i className="fas fa-hashtag mr-1"></i>
-                              ID: {complaint.trackingId}
-                            </span>
-                            <span>•</span>
-                            <span className="flex items-center">
-                              <i className="fas fa-tag mr-1"></i>
-                              {complaint.category}
-                            </span>
-                            <span>•</span>
-                            <span className="flex items-center">
-                              <i className="fas fa-thumbs-up mr-1"></i>
-                              {complaint.upvotes} upvotes
-                            </span>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Stats & Actions */}
-              <div className="space-y-6">
-                {/* Community Impact */}
-                <div className="bg-white/90 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200/50 p-6">
-                  <h4 className="font-semibold text-gray-800 mb-4 flex items-center">
-                    <i className="fas fa-trophy mr-2 text-lg" style={{ color: '#2B7A78' }}></i>
-                    Community Impact
-                  </h4>
-                  <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-600 flex items-center">
-                        <i className="fas fa-thumbs-up mr-2" style={{ color: '#3AAFA9' }}></i>
-                        Total Upvotes
-                      </span>
-                      <span className="font-bold" style={{ color: '#2B7A78' }}>127</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-600 flex items-center">
-                        <i className="fas fa-hands-helping mr-2" style={{ color: '#3AAFA9' }}></i>
-                        Issues Helped Resolve
-                      </span>
-                      <span className="font-bold" style={{ color: '#2B7A78' }}>23</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-gray-600 flex items-center">
-                        <i className="fas fa-medal mr-2" style={{ color: '#3AAFA9' }}></i>
-                        Community Rank
-                      </span>
-                      <span className="font-bold" style={{ color: '#2B7A78' }}>#42</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick Actions */}
-                <div className="bg-white/90 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200/50 p-6">
-                  <h4 className="font-semibold text-gray-800 mb-4 flex items-center">
-                    <i className="fas fa-bolt mr-2 text-lg" style={{ color: '#2B7A78' }}></i>
-                    Quick Actions
-                  </h4>
-                  <div className="space-y-3">
-                    <button 
-                      className="w-full p-3 text-white font-semibold rounded-xl hover:shadow-lg transform hover:scale-105 transition-all duration-300"
-                      style={{ background: `linear-gradient(to r, #17252A, #2B7A78)` }}
-                    >
-                      <i className="fas fa-plus-circle mr-2"></i>
-                      Report New Issue
-                    </button>
-                    <button className="w-full p-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl transition-colors duration-300">
-                      <i className="fas fa-search mr-2"></i>
-                      Browse Community Issues
-                    </button>
-                    <button className="w-full p-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl transition-colors duration-300">
-                      <i className="fas fa-map-marked-alt mr-2"></i>
-                      View Issue Map
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
           )}
 
-          {activeTab === 'complaints' && (
-            <div className="bg-white/90 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200/50 p-6">
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="text-xl font-bold text-gray-800 flex items-center">
-                  <i className="fas fa-clipboard-list mr-3 text-2xl" style={{ color: '#2B7A78' }}></i>
-                  My Complaints
-                </h3>
-                <div className="flex space-x-2">
-                  <select 
-                    className="px-4 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none transition-colors duration-300"
-                    style={{ focusBorderColor: '#2B7A78' }}
-                  >
-                    <option>All Status</option>
-                    <option>Pending</option>
-                    <option>In Progress</option>
-                    <option>Resolved</option>
-                  </select>
-                </div>
-              </div>
-              
-              <div className="space-y-4">
-                {recentComplaints.map((complaint) => {
-                  const statusStyle = getStatusColor(complaint.status)
-                  const priorityStyle = getPriorityColor(complaint.priority)
-                  return (
-                    <div key={complaint.id} className="group p-6 bg-gray-50/50 hover:bg-white rounded-xl transition-all duration-300 border border-gray-100 hover:shadow-md">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex-1">
-                          <div className="flex items-center space-x-3 mb-2">
-                            <h4 className="font-semibold text-gray-800 group-hover:text-blue-600 transition-colors duration-300 flex items-center">
-                              <i className="fas fa-file-alt mr-2" style={{ color: '#2B7A78' }}></i>
-                              {complaint.title}
-                            </h4>
-                            <span 
-                              className="text-xs px-2 py-1 rounded-full"
-                              style={{ backgroundColor: '#DEF2F1', color: '#17252A' }}
-                            >
-                              {complaint.trackingId}
-                            </span>
-                          </div>
-                          <div className="flex items-center space-x-4 text-sm text-gray-600 mb-3">
-                            <span className="flex items-center">
-                              <i className="fas fa-tag mr-1" style={{ color: '#2B7A78' }}></i>
-                              {complaint.category}
-                            </span>
-                            <span className="flex items-center">
-                              <i className="fas fa-building mr-1" style={{ color: '#2B7A78' }}></i>
-                              {complaint.department}
-                            </span>
-                            <span className="flex items-center">
-                              <i className="fas fa-calendar mr-1" style={{ color: '#2B7A78' }}></i>
-                              Submitted: {complaint.submittedDate}
-                            </span>
-                          </div>
-                          <div className="flex items-center space-x-2">
-                            <span 
-                              className="px-3 py-1 text-sm font-semibold rounded-full"
-                              style={{ 
-                                backgroundColor: statusStyle.bg, 
-                                color: statusStyle.text 
-                              }}
-                            >
-                              {complaint.status}
-                            </span>
-                            <span 
-                              className="px-3 py-1 text-sm font-semibold rounded-full"
-                              style={{ 
-                                backgroundColor: priorityStyle.bg, 
-                                color: priorityStyle.text 
-                              }}
-                            >
-                              {complaint.priority}
-                            </span>
-                            <span 
-                              className="px-3 py-1 text-sm rounded-full"
-                              style={{ backgroundColor: '#DEF2F1', color: '#17252A' }}
-                            >
-                              <i className="fas fa-thumbs-up mr-1"></i>
-                              {complaint.upvotes} upvotes
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                          <button 
-                            className="p-2 rounded-lg transition-colors duration-300"
-                            style={{ backgroundColor: '#DEF2F1', color: '#17252A' }}
-                          >
-                            <i className="fas fa-eye text-sm"></i>
-                          </button>
-                          <button 
-                            className="p-2 rounded-lg transition-colors duration-300"
-                            style={{ backgroundColor: '#3AAFA9', color: 'white' }}
-                          >
-                            <i className="fas fa-phone text-sm"></i>
-                          </button>
-                        </div>
-                      </div>
-                      
-                      <div className="bg-white rounded-lg p-3 border border-gray-200">
-                        <div className="text-xs text-gray-600 mb-1 flex items-center">
-                          <i className="fas fa-clock mr-1"></i>
-                          Last Update: {complaint.lastUpdate}
-                        </div>
-                        <div className="text-sm text-gray-700">
-                          {complaint.status === 'In Progress' && "Your complaint has been assigned to the relevant department and work is in progress."}
-                          {complaint.status === 'Resolved' && "This issue has been successfully resolved. Thank you for reporting!"}
-                          {complaint.status === 'Pending' && "Your complaint is being reviewed and will be assigned to the appropriate department soon."}
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
+          {/* ===== NOTIFICATIONS TAB ===== */}
           {activeTab === 'notifications' && (
-            <div className="bg-white/90 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200/50 p-6">
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="text-xl font-bold text-gray-800 flex items-center">
-                  <i className="fas fa-bell mr-3 text-2xl" style={{ color: '#2B7A78' }}></i>
-                  Notifications
-                </h3>
-                <button 
-                  className="text-sm font-semibold hover:underline"
-                  style={{ color: '#2B7A78' }}
-                >
-                  Mark All as Read
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 700 }}>Notifications</h3>
+                <button className="btn btn-ghost btn-sm"
+                  onClick={() => setNotifications(prev => prev.map(n => ({ ...n, unread: false })))}>
+                  Mark all read
                 </button>
               </div>
-              
-              <div className="space-y-4">
-                {notifications.map((notification) => (
-                  <div 
-                    key={notification.id} 
-                    className={`p-4 rounded-xl border transition-all duration-300 ${
-                      !notification.read 
-                        ? 'hover:bg-blue-100' 
-                        : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
-                    }`}
-                    style={{
-                      backgroundColor: !notification.read ? '#DEF2F1' : undefined,
-                      borderColor: !notification.read ? '#3AAFA9' : undefined
-                    }}
-                  >
-                    <div className="flex items-start space-x-3">
-                      <div 
-                        className="p-2 rounded-full text-lg"
-                        style={{
-                          backgroundColor: notification.type === 'update' ? '#2B7A78' :
-                                         notification.type === 'resolved' ? '#3AAFA9' : '#17252A',
-                          color: 'white'
-                        }}
-                      >
-                        {notification.type === 'update' ? <i className="fas fa-info-circle"></i> : 
-                         notification.type === 'resolved' ? <i className="fas fa-check-circle"></i> :
-                         <i className="fas fa-users"></i>}
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-gray-800 font-medium mb-1">{notification.message}</p>
-                        <p className="text-sm text-gray-600 flex items-center">
-                          <i className="fas fa-clock mr-1"></i>
-                          {notification.time}
-                        </p>
-                      </div>
-                      {!notification.read && (
-                        <div 
-                          className="w-3 h-3 rounded-full animate-pulse"
-                          style={{ backgroundColor: '#2B7A78' }}
-                        ></div>
-                      )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {notifications.map(n => (
+                  <div key={n.id} className={`notif-item${n.unread ? ' unread' : ''}`}
+                    onClick={() => setNotifications(prev => prev.map(x => x.id === n.id ? { ...x, unread: false } : x))}>
+                    <div style={{ fontSize: 18, flexShrink: 0, marginTop: 1 }}>{n.icon}</div>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 3 }}>{n.title}</div>
+                      {n.body && <div style={{ fontSize: 12, color: 'var(--white-muted)', lineHeight: 1.5 }}>{n.body}</div>}
+                      <div style={{ fontSize: 11, color: 'var(--white-muted)', marginTop: 4 }}>{n.time}</div>
                     </div>
                   </div>
                 ))}
@@ -792,143 +328,119 @@ export default function Dashboard() {
             </div>
           )}
 
+          {/* ===== PROFILE TAB ===== */}
           {activeTab === 'profile' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-              <div className="bg-white/90 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200/50 p-6">
-                <h3 className="text-xl font-bold text-gray-800 mb-6 flex items-center">
-                  <i className="fas fa-user-cog mr-3 text-2xl" style={{ color: '#2B7A78' }}></i>
-                  Profile Information
-                </h3>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center">
-                      <i className="fas fa-user mr-2" style={{ color: '#2B7A78' }}></i>
-                      Full Name
-                    </label>
-                    <input 
-                      type="text" 
-                      value={user.name} 
-                      className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none transition-colors duration-300"
-                      style={{ focusBorderColor: '#2B7A78' }}
-                    />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+              {/* Left: Profile Card */}
+              <div>
+                <div className="glass-card" style={{ padding: 28, marginBottom: 20 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginBottom: 24 }}>
+                    <div style={{
+                      width: 80, height: 80, borderRadius: '50%',
+                      background: 'linear-gradient(135deg, var(--cyan), var(--cyan-dim))',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 800, color: 'var(--teal-deep)',
+                    }}>{user.avatar || user.name?.slice(0, 2).toUpperCase()}</div>
+                    <div>
+                      <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700 }}>{user.name}</div>
+                      <div style={{ fontSize: 13, color: 'var(--white-muted)', margin: '4px 0' }}>{user.email}</div>
+                      <div className="rep-badge" style={{ marginTop: 8 }}>⭐ {user.reputation} Reputation · Civic Champion</div>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center">
-                      <i className="fas fa-envelope mr-2" style={{ color: '#2B7A78' }}></i>
-                      Email Address
-                    </label>
-                    <input 
-                      type="email" 
-                      value={user.email} 
-                      className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none transition-colors duration-300"
-                    />
+
+                  {/* Form fields */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                    {[
+                      { label: 'Full Name', key: 'name', placeholder: 'Your name' },
+                      { label: 'Phone', key: 'phone', placeholder: '+91 98765 43210' },
+                    ].map(f => (
+                      <div key={f.key}>
+                        <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>{f.label}</label>
+                        <input type="text" placeholder={f.placeholder} value={profileForm[f.key]}
+                          onChange={e => setProfileForm(p => ({ ...p, [f.key]: e.target.value }))}
+                          style={{ width: '100%', background: 'var(--teal-mid)', border: '1px solid var(--glass-border)', color: 'var(--white)', padding: '12px 16px', borderRadius: 10, fontSize: 14, fontFamily: 'var(--font-body)', outline: 'none' }} />
+                      </div>
+                    ))}
+                    <div>
+                      <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Area / Zone</label>
+                      <select value={profileForm.area} onChange={e => setProfileForm(p => ({ ...p, area: e.target.value }))}
+                        style={{ width: '100%', background: 'var(--teal-mid)', border: '1px solid var(--glass-border)', color: 'var(--white)', padding: '12px 16px', borderRadius: 10, fontSize: 14, fontFamily: 'var(--font-body)', outline: 'none', WebkitAppearance: 'none' }}>
+                        <option>Tamil Nadu</option><option>Karnataka</option><option>Maharashtra</option><option>Delhi</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Language</label>
+                      <select value={profileForm.lang} onChange={e => setProfileForm(p => ({ ...p, lang: e.target.value }))}
+                        style={{ width: '100%', background: 'var(--teal-mid)', border: '1px solid var(--glass-border)', color: 'var(--white)', padding: '12px 16px', borderRadius: 10, fontSize: 14, fontFamily: 'var(--font-body)', outline: 'none', WebkitAppearance: 'none' }}>
+                        <option>English</option><option>Tamil</option><option>Hindi</option>
+                      </select>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center">
-                      <i className="fas fa-phone mr-2" style={{ color: '#2B7A78' }}></i>
-                      Phone Number
-                    </label>
-                    <input 
-                      type="tel" 
-                      placeholder="+91 98765 43210" 
-                      className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none transition-colors duration-300"
-                    />
-                  </div>
-                  <button 
-                    className="w-full py-3 text-white font-semibold rounded-xl hover:shadow-lg transform hover:scale-105 transition-all duration-300"
-                    style={{ background: `linear-gradient(to r, #17252A, #2B7A78)` }}
-                  >
-                    <i className="fas fa-save mr-2"></i>
-                    Update Profile
-                  </button>
+
+                  <button className="btn btn-primary" style={{ marginTop: 20 }}>Save Profile</button>
                 </div>
               </div>
 
-              {/* FIXED PREFERENCES WITH TEAL TOGGLES */}
-              <div className="bg-white/90 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200/50 p-6">
-                <h3 className="text-xl font-bold text-gray-800 mb-6 flex items-center">
-                  <i className="fas fa-cogs mr-3 text-2xl" style={{ color: '#2B7A78' }}></i>
-                  Preferences
-                </h3>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-gray-700 font-medium flex items-center">
-                      <i className="fas fa-envelope mr-2" style={{ color: '#2B7A78' }}></i>
-                      Email Notifications
-                    </span>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" defaultChecked className="sr-only peer" />
-                      <div 
-                        className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"
-                        style={{ 
-                          '--tw-ring-color': '#2B7A7850',
-                          backgroundColor: 'var(--peer-checked-bg, #2B7A78)'
-                        }}
-                      ></div>
-                    </label>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-gray-700 font-medium flex items-center">
-                      <i className="fas fa-sms mr-2" style={{ color: '#2B7A78' }}></i>
-                      SMS Notifications
-                    </span>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" className="sr-only peer" />
-                      <div 
-                        className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"
-                        style={{ 
-                          '--tw-ring-color': '#2B7A7850'
-                        }}
-                      ></div>
-                      <style jsx>{`
-                        input:checked + div {
-                          background-color: #2B7A78 !important;
-                        }
-                      `}</style>
-                    </label>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-gray-700 font-medium flex items-center">
-                      <i className="fas fa-users mr-2" style={{ color: '#2B7A78' }}></i>
-                      Community Updates
-                    </span>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" defaultChecked className="sr-only peer" />
-                      <div 
-                        className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"
-                        style={{ 
-                          '--tw-ring-color': '#2B7A7850'
-                        }}
-                      ></div>
-                      <style jsx>{`
-                        input:checked + div {
-                          background-color: #2B7A78 !important;
-                        }
-                      `}</style>
-                    </label>
+              {/* Right: Achievements + Preferences */}
+              <div>
+                <div className="glass-card" style={{ padding: 20, marginBottom: 16 }}>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700, marginBottom: 16 }}>Achievements</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {[
+                      { icon: '🏆', title: 'Civic Champion',   sub: '800+ reputation points' },
+                      { icon: '🔥', title: 'Streak Master',    sub: '30-day reporting streak' },
+                      { icon: '👥', title: 'Community Voice',  sub: '300+ upvotes received' },
+                    ].map(a => (
+                      <div key={a.title} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 10, background: 'var(--teal-mid)', borderRadius: 8 }}>
+                        <span style={{ fontSize: 22 }}>{a.icon}</span>
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 600 }}>{a.title}</div>
+                          <div style={{ fontSize: 11, color: 'var(--white-muted)' }}>{a.sub}</div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
+
+                <div className="glass-card" style={{ padding: 20 }}>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 700, marginBottom: 12 }}>Notification Preferences</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {[
+                      { label: 'Email notifications',  val: emailNotif,    set: setEmailNotif },
+                      { label: 'SMS alerts',           val: smsNotif,      set: setSmsNotif },
+                      { label: 'Community upvotes',    val: communityNotif,set: setCommunityNotif },
+                    ].map(pref => (
+                      <div key={pref.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', background: 'var(--teal-mid)', border: '1px solid var(--glass-border)', borderRadius: 10 }}>
+                        <span style={{ fontSize: 13 }}>{pref.label}</span>
+                        <label className="toggle">
+                          <input type="checkbox" checked={pref.val} onChange={e => pref.set(e.target.checked)} />
+                          <span className="toggle-slider"></span>
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Sign out */}
+                <button
+                  className="btn btn-outline"
+                  style={{ width: '100%', justifyContent: 'center', marginTop: 16 }}
+                  onClick={() => { localStorage.removeItem('authToken'); localStorage.removeItem('user'); navigate('/login') }}
+                >
+                  🚪 Sign Out
+                </button>
               </div>
             </div>
           )}
+
         </div>
       </div>
 
-      {/* Add CSS animations */}
-      <style jsx>{`
-        .animate-fade-in {
-          animation: fadeIn 0.5s ease-in-out;
-        }
-        
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-            transform: translateY(10px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
+      <style>{`
+        @media (max-width: 768px) {
+          .dashboard-grid { grid-template-columns: 1fr !important; }
+          .metrics-grid { grid-template-columns: repeat(2, 1fr) !important; }
+          .profile-grid { grid-template-columns: 1fr !important; }
         }
       `}</style>
     </div>

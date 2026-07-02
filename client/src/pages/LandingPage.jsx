@@ -1,264 +1,286 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 
-export default function LandingPage() {
-  const [currentFeature, setCurrentFeature] = useState(0)
-  
-  const features = [
-    {
-      title: "Smart Issue Detection",
-      description: "AI-powered categorization automatically routes your complaints to the right department",
-      icon: "fas fa-robot"
-    },
-    {
-      title: "Community Validation", 
-      description: "Citizens can upvote similar issues to show community impact and priority",
-      icon: "fas fa-users"
-    },
-    {
-      title: "Real-time Tracking",
-      description: "Get instant notifications and track your complaint from submission to resolution", 
-      icon: "fas fa-bolt"
-    },
-    {
-      title: "Anonymous Reporting",
-      description: "Report sensitive issues without revealing your identity for safety",
-      icon: "fas fa-user-secret"
-    }
-  ]
+const FEATURES = [
+  { icon: '🤖', title: 'AI-Driven Categorization', desc: 'Our AI automatically classifies issues, detects duplicates, estimates priority, and routes complaints to the right department instantly.' },
+  { icon: '🗳️', title: 'Community Upvoting', desc: 'Amplify critical issues with community support. Highly upvoted problems get escalated and resolved faster through democratic prioritization.' },
+  { icon: '📡', title: 'Real-Time Tracking', desc: 'Track every complaint from submission to resolution with live status updates, department notifications, and progress indicators.' },
+  { icon: '🕵️', title: 'Anonymous Reporting', desc: 'Report sensitive issues safely with our anonymous mode. Privacy-first architecture ensures your identity stays protected when you need it.' },
+  { icon: '🗺️', title: 'Live City Map', desc: 'Visualize issues across the city on an interactive map. Color-coded markers show status at a glance with detailed hover tooltips.' },
+  { icon: '📊', title: 'Analytics Dashboard', desc: 'Personal dashboards track your submissions, reputation score, notifications, and community impact with beautiful visualizations.' },
+]
 
-  const stats = [
-    { number: "12,847", label: "Issues Resolved", icon: "fas fa-check-circle", color: "#2B7A78" },
-    { number: "3.2k", label: "Active Citizens", icon: "fas fa-users", color: "#3AAFA9" },
-    { number: "24hrs", label: "Average Response", icon: "fas fa-clock", color: "#17252A" },
-    { number: "94%", label: "Resolution Rate", icon: "fas fa-chart-line", color: "#2B7A78" }
-  ]
+const STATS = [
+  { target: 142850, label: 'Issues Resolved', suffix: '' },
+  { target: 89230, label: 'Active Users', suffix: '' },
+  { value: '4.2h', label: 'Avg Response Time' },
+  { value: '94%', label: 'Resolution Rate' },
+]
+
+function useCountUp(target, duration = 2000, start = false) {
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    if (!start || !target) return
+    const startTime = performance.now()
+    const update = (now) => {
+      const progress = Math.min((now - startTime) / duration, 1)
+      const ease = 1 - Math.pow(1 - progress, 3)
+      setCount(Math.floor(ease * target))
+      if (progress < 1) requestAnimationFrame(update)
+    }
+    requestAnimationFrame(update)
+  }, [start, target, duration])
+  return count
+}
+
+function StatItem({ stat, animate }) {
+  const count = useCountUp(stat.target, 2000, animate)
+  if (stat.value) {
+    return (
+      <div style={{ padding: '28px 24px', background: 'var(--glass)', textAlign: 'center', backdropFilter: 'blur(20px)', transition: 'var(--transition)', cursor: 'default' }}
+        onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,212,255,0.08)'}
+        onMouseLeave={e => e.currentTarget.style.background = 'var(--glass)'}
+      >
+        <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(28px,4vw,42px)', fontWeight: 800, color: 'var(--cyan)', lineHeight: 1, marginBottom: 6 }}>{stat.value}</div>
+        <div style={{ fontSize: 13, color: 'var(--white-muted)' }}>{stat.label}</div>
+      </div>
+    )
+  }
+  return (
+    <div style={{ padding: '28px 24px', background: 'var(--glass)', textAlign: 'center', backdropFilter: 'blur(20px)', transition: 'var(--transition)', cursor: 'default' }}
+      onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,212,255,0.08)'}
+      onMouseLeave={e => e.currentTarget.style.background = 'var(--glass)'}
+    >
+      <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(28px,4vw,42px)', fontWeight: 800, color: 'var(--cyan)', lineHeight: 1, marginBottom: 6 }}>
+        {animate ? count.toLocaleString() : '0'}
+      </div>
+      <div style={{ fontSize: 13, color: 'var(--white-muted)' }}>{stat.label}</div>
+    </div>
+  )
+}
+
+export default function LandingPage() {
+  const [featureIdx, setFeatureIdx] = useState(0)
+  const [statsVisible, setStatsVisible] = useState(false)
+  const statsRef = useRef(null)
+
+  // Auto-scroll features
+  useEffect(() => {
+    const timer = setInterval(() => setFeatureIdx(i => (i + 1) % FEATURES.length), 4000)
+    return () => clearInterval(timer)
+  }, [])
+
+  // Intersection observer for count-up
+  useEffect(() => {
+    const el = statsRef.current
+    if (!el) return
+    const obs = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting) { setStatsVisible(true); obs.disconnect() }
+    }, { threshold: 0.5 })
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 overflow-hidden">
-      <Navbar />
-      
-      {/* Hero Section */}
-      <section className="relative min-h-screen flex items-center justify-center px-4">
-        {/* Animated Background Elements */}
-        <div 
-          className="absolute top-20 left-10 w-64 h-64 rounded-full blur-3xl animate-pulse opacity-20"
-          style={{ backgroundColor: '#3AAFA9' }}
-        ></div>
-        <div 
-          className="absolute bottom-20 right-10 w-80 h-80 rounded-full blur-3xl animate-pulse delay-1000 opacity-20"
-          style={{ backgroundColor: '#2B7A78' }}
-        ></div>
-        <div 
-          className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full blur-3xl animate-pulse delay-2000 opacity-10"
-          style={{ backgroundColor: '#DEF2F1' }}
-        ></div>
+    <div style={{ minHeight: '100vh', background: 'var(--teal-deep)', position: 'relative' }}>
+      {/* BG Effects */}
+      <div className="bg-orbs">
+        <div className="orb orb-1"></div>
+        <div className="orb orb-2"></div>
+        <div className="orb orb-3"></div>
+      </div>
+      <div className="bg-grid"></div>
 
-        <div className="relative z-10 text-center max-w-6xl mx-auto space-y-8">
-          {/* Main Title */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-center space-x-4 mb-6">
-              <i 
-                className="fas fa-tools text-6xl animate-pulse"
-                style={{ color: '#2B7A78' }}
-              ></i>
-              <h1 
-                className="text-6xl md:text-8xl font-black leading-tight"
-                style={{ color: '#17252A' }}
-              >
-                ResolveIT
-              </h1>
-            </div>
-            <div 
-              className="w-40 h-2 rounded-full mx-auto animate-pulse"
-              style={{ background: `linear-gradient(to right, #2B7A78, #3AAFA9)` }}
-            ></div>
-          </div>
+      <div style={{ position: 'relative', zIndex: 1 }}>
+        <Navbar />
 
-          {/* Subtitle */}
-          <h2 
-            className="text-2xl md:text-4xl font-bold mb-6 animate-fade-in-up"
-            style={{ color: '#17252A' }}
-          >
-            Transforming Civic Engagement Through Technology
-          </h2>
-          
-          <p className="text-lg md:text-xl text-gray-600 max-w-3xl mx-auto leading-relaxed mb-8">
-            Report civic issues, track their progress, and build stronger communities. 
-            Our AI-powered platform ensures your voice is heard and your city gets better.
-          </p>
-
-          {/* CTA Buttons */}
-          <div className="flex flex-col md:flex-row gap-6 justify-center items-center">
-            <button 
-              className="group relative px-8 py-4 text-white font-bold text-lg rounded-2xl transform hover:scale-105 hover:shadow-2xl transition-all duration-300 overflow-hidden"
-              style={{ background: `linear-gradient(to right, #17252A, #2B7A78)` }}
-            >
-              <span className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700"></span>
-              <span className="relative flex items-center space-x-2">
-                <i className="fas fa-rocket"></i>
-                <span>Report an Issue</span>
-              </span>
-            </button>
-            
-            <button 
-              className="group px-8 py-4 bg-white/80 backdrop-blur-lg hover:bg-white font-semibold text-lg rounded-2xl border-2 transform hover:scale-105 hover:shadow-xl transition-all duration-300"
-              style={{ 
-                color: '#17252A',
-                borderColor: '#3AAFA9'
-              }}
-            >
-              <span className="flex items-center space-x-2">
-                <i className="fas fa-chart-bar"></i>
-                <span>View Dashboard</span>
-              </span>
-            </button>
-          </div>
-
-          {/* Live Stats */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mt-16">
-            {stats.map((stat, index) => (
-              <div key={index} className="group bg-white/80 backdrop-blur-lg rounded-2xl p-6 shadow-lg hover:shadow-2xl transform hover:-translate-y-2 transition-all duration-300 border border-gray-200/50">
-                <div className="flex items-center justify-center mb-4">
-                  <i 
-                    className={`${stat.icon} text-3xl group-hover:scale-110 transition-transform duration-300`}
-                    style={{ color: stat.color }}
-                  ></i>
-                </div>
-                <div 
-                  className="text-3xl font-black mb-2"
-                  style={{ color: stat.color }}
-                >
-                  {stat.number}
-                </div>
-                <div className="text-gray-600 font-medium">{stat.label}</div>
+        {/* ===== HERO ===== */}
+        <section style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '120px 0 80px', position: 'relative' }}>
+          <div className="container">
+            <div style={{ textAlign: 'center', maxWidth: 820, margin: '0 auto' }}>
+              {/* Eyebrow */}
+              <div style={{
+                display: 'inline-flex', alignItems: 'center', gap: 10,
+                background: 'var(--glass)', border: '1px solid var(--glass-border)',
+                borderRadius: 30, padding: '8px 18px', marginBottom: 32,
+                fontSize: 13, color: 'var(--cyan)', fontWeight: 500,
+                animation: 'fadeInDown 0.6s ease both',
+              }}>
+                <span className="dot dot-cyan dot-pulse"></span>
+                AI-Powered Civic Engagement Platform
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
 
-      {/* Features Section */}
-      <section className="py-20 px-4 bg-white/50">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-16">
-            <h3 
-              className="text-4xl font-bold mb-4"
-              style={{ color: '#17252A' }}
-            >
-              Powerful Features for Smart Cities
-            </h3>
-            <p className="text-xl text-gray-600 max-w-2xl mx-auto">
-              Advanced technology meets civic responsibility to create meaningful change
-            </p>
-          </div>
+              {/* Title */}
+              <h1 style={{
+                fontFamily: 'var(--font-display)', fontSize: 'clamp(44px, 8vw, 82px)',
+                fontWeight: 800, lineHeight: 1.05, letterSpacing: '-2px', marginBottom: 24,
+                animation: 'fadeInUp 0.7s ease 0.1s both',
+              }}>
+                Your City,<br />
+                <span className="gradient-text">Resolved.</span>
+              </h1>
 
-          <div className="grid md:grid-cols-2 gap-12 items-center">
+              {/* Sub */}
+              <p style={{
+                fontSize: 'clamp(16px, 2vw, 20px)', color: 'var(--white-dim)', lineHeight: 1.7,
+                maxWidth: 580, margin: '0 auto 40px',
+                animation: 'fadeInUp 0.7s ease 0.2s both',
+              }}>
+                Report civic issues, track resolutions in real-time, and engage your community. ResolveIT uses AI to route complaints faster and smarter than ever.
+              </p>
+
+              {/* Actions */}
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, flexWrap: 'wrap',
+                animation: 'fadeInUp 0.7s ease 0.3s both',
+              }}>
+                <Link to="/submit" style={{ textDecoration: 'none' }}>
+                  <button className="btn btn-primary btn-lg">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                    Report an Issue
+                  </button>
+                </Link>
+                <Link to="/browse" style={{ textDecoration: 'none' }}>
+                  <button className="btn btn-outline btn-lg">Browse Active Issues</button>
+                </Link>
+                <div style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 30,
+                  background: 'rgba(6,214,160,0.12)', border: '1px solid rgba(6,214,160,0.25)',
+                  fontSize: 13, color: 'var(--status-resolved)', fontWeight: 500,
+                }}>
+                  <span className="dot dot-green dot-pulse"></span>
+                  2,341 issues resolved today
+                </div>
+              </div>
+            </div>
+
+            {/* Stats Strip */}
+            <div ref={statsRef} style={{
+              display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)',
+              gap: 1, background: 'var(--glass-border)',
+              border: '1px solid var(--glass-border)', borderRadius: 'var(--radius)',
+              overflow: 'hidden', marginTop: 80,
+              animation: 'fadeInUp 0.8s ease 0.4s both',
+            }}>
+              {STATS.map((stat, i) => <StatItem key={i} stat={stat} animate={statsVisible} />)}
+            </div>
+          </div>
+        </section>
+
+        {/* ===== FEATURES ===== */}
+        <section style={{ padding: '100px 0', borderTop: '1px solid var(--glass-border)' }}>
+          <div className="container">
+            <div className="section-label">Platform Features</div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, marginBottom: 48 }}>
+              <h2 className="section-title">Everything you need to<br /><span className="gradient-text">fix your city</span></h2>
+              <Link to="/submit" style={{ textDecoration: 'none' }}>
+                <button className="btn btn-ghost">Get Started →</button>
+              </Link>
+            </div>
+
             {/* Feature Cards */}
-            <div className="space-y-6">
-              {features.map((feature, index) => (
-                <div 
-                  key={index}
-                  className={`group cursor-pointer p-6 rounded-2xl transition-all duration-500 ${
-                    currentFeature === index 
-                      ? 'text-white shadow-2xl scale-105' 
-                      : 'bg-white/80 hover:bg-white hover:shadow-lg'
-                  }`}
+            <div style={{ display: 'flex', gap: 24, overflowX: 'auto', paddingBottom: 8 }}>
+              {FEATURES.map((f, i) => (
+                <div
+                  key={i}
+                  onClick={() => setFeatureIdx(i)}
                   style={{
-                    background: currentFeature === index 
-                      ? `linear-gradient(to right, #17252A, #2B7A78)` 
-                      : undefined
+                    flex: '0 0 300px', padding: 32, borderRadius: 'var(--radius)',
+                    background: featureIdx === i ? 'rgba(0,212,255,0.08)' : 'var(--glass)',
+                    backdropFilter: 'blur(20px)',
+                    border: `1px solid ${featureIdx === i ? 'var(--cyan)' : 'var(--glass-border)'}`,
+                    transition: 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
+                    cursor: 'pointer',
+                    transform: featureIdx === i ? 'translateY(-6px)' : 'none',
+                    boxShadow: featureIdx === i ? 'var(--shadow-glow)' : 'none',
                   }}
-                  onClick={() => setCurrentFeature(index)}
                 >
-                  <div className="flex items-start space-x-4">
-                    <div 
-                      className={`text-4xl p-3 rounded-xl ${
-                        currentFeature === index ? 'bg-white/20' : ''
-                      }`}
-                      style={{
-                        backgroundColor: currentFeature !== index ? '#DEF2F1' : undefined,
-                        color: currentFeature !== index ? '#17252A' : undefined
-                      }}
-                    >
-                      <i className={feature.icon}></i>
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="text-xl font-bold mb-2">{feature.title}</h4>
-                      <p className={currentFeature === index ? 'text-white/90' : 'text-gray-600'}>
-                        {feature.description}
-                      </p>
-                    </div>
-                  </div>
+                  <div style={{
+                    width: 52, height: 52, borderRadius: 14, marginBottom: 20,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24,
+                    background: 'linear-gradient(135deg, var(--cyan-pale), rgba(0,212,255,0.05))',
+                    border: '1px solid var(--glass-border)',
+                  }}>{f.icon}</div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 700, marginBottom: 10 }}>{f.title}</div>
+                  <div style={{ fontSize: 14, color: 'var(--white-muted)', lineHeight: 1.6 }}>{f.desc}</div>
                 </div>
               ))}
             </div>
 
-            {/* Interactive Demo */}
-            <div className="bg-white/80 backdrop-blur-lg rounded-3xl p-8 shadow-2xl border border-gray-200/50">
-              <div className="space-y-6">
-                <div className="text-center">
-                  <div className="mb-4">
-                    <i 
-                      className={`${features[currentFeature].icon} text-6xl animate-bounce`}
-                      style={{ color: '#2B7A78' }}
-                    ></i>
-                  </div>
-                  <h4 
-                    className="text-2xl font-bold mb-2"
-                    style={{ color: '#17252A' }}
-                  >
-                    {features[currentFeature].title}
-                  </h4>
-                  <p className="text-gray-600">
-                    {features[currentFeature].description}
-                  </p>
+            {/* Dots */}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 32 }}>
+              {FEATURES.map((_, i) => (
+                <div
+                  key={i}
+                  onClick={() => setFeatureIdx(i)}
+                  style={{
+                    width: featureIdx === i ? 24 : 8, height: 8,
+                    borderRadius: featureIdx === i ? 4 : '50%',
+                    background: featureIdx === i ? 'var(--cyan)' : 'var(--glass-border)',
+                    cursor: 'pointer', transition: 'var(--transition)',
+                  }}
+                ></div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ===== HOW IT WORKS ===== */}
+        <section style={{ padding: '80px 0', borderTop: '1px solid var(--glass-border)' }}>
+          <div className="container">
+            <div className="section-label">How It Works</div>
+            <h2 className="section-title" style={{ marginBottom: 48 }}>Three steps to<br /><span className="gradient-text">resolution</span></h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 24 }}>
+              {[
+                { num: '01', title: 'Report', desc: 'Submit your issue with photos, location, and details. AI instantly categorizes and routes it.', bg: 'var(--cyan-pale)', border: 'var(--glass-border)', color: 'var(--cyan)' },
+                { num: '02', title: 'Track', desc: 'Follow real-time updates as your complaint moves through departments. Get notified at every step.', bg: 'rgba(6,214,160,0.1)', border: 'rgba(6,214,160,0.25)', color: 'var(--status-resolved)' },
+                { num: '03', title: 'Resolved', desc: 'Rate the resolution, earn reputation points, and contribute to a smarter civic ecosystem.', bg: 'rgba(255,154,60,0.1)', border: 'rgba(255,154,60,0.25)', color: 'var(--priority-high)' },
+              ].map((step, i) => (
+                <div key={i} className="glass-card" style={{ padding: 32, textAlign: 'center' }}>
+                  <div style={{
+                    width: 56, height: 56, borderRadius: '50%',
+                    background: step.bg, border: `1px solid ${step.border}`,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    margin: '0 auto 20px', fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 800, color: step.color,
+                  }}>{step.num}</div>
+                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, marginBottom: 10 }}>{step.title}</h3>
+                  <p style={{ fontSize: 14, color: 'var(--white-muted)', lineHeight: 1.6 }}>{step.desc}</p>
                 </div>
-                
-                <div 
-                  className="rounded-2xl p-6"
-                  style={{ background: `linear-gradient(to br, #DEF2F1, #3AAFA9)` }}
-                >
-                  <div className="h-40 bg-white/50 rounded-xl flex items-center justify-center">
-                    <i className="fas fa-cog text-4xl animate-spin text-gray-400"></i>
-                  </div>
-                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ===== CTA ===== */}
+        <section style={{ padding: '100px 0', textAlign: 'center', borderTop: '1px solid var(--glass-border)' }}>
+          <div className="container">
+            <div style={{ maxWidth: 600, margin: '0 auto' }}>
+              <h2 className="section-title" style={{ marginBottom: 20 }}>Ready to make<br /><span className="gradient-text">your voice heard?</span></h2>
+              <p style={{ fontSize: 16, color: 'var(--white-muted)', marginBottom: 36, lineHeight: 1.7 }}>
+                Join 89,000+ citizens already using ResolveIT to build a smarter, more responsive city.
+              </p>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+                <Link to="/submit" style={{ textDecoration: 'none' }}>
+                  <button className="btn btn-primary btn-lg">Start Reporting</button>
+                </Link>
+                <Link to="/map" style={{ textDecoration: 'none' }}>
+                  <button className="btn btn-outline btn-lg">View Live Map</button>
+                </Link>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* CTA Section */}
-      <section 
-        className="py-20 px-4 text-white"
-        style={{ background: `linear-gradient(to right, #17252A, #2B7A78)` }}
-      >
-        <div className="max-w-4xl mx-auto text-center space-y-8">
-          <h3 className="text-4xl font-bold mb-4">Ready to Transform Your City?</h3>
-          <p className="text-xl opacity-90 max-w-2xl mx-auto">
-            Join thousands of citizens already making a difference in their communities
-          </p>
-          
-          <div className="flex flex-col md:flex-row gap-6 justify-center">
-            <button className="group px-8 py-4 bg-white font-bold text-lg rounded-2xl transform hover:scale-105 hover:shadow-2xl transition-all duration-300 overflow-hidden"
-              style={{ color: '#17252A' }}
-            >
-              <span className="relative flex items-center space-x-2">
-                <i className="fas fa-play"></i>
-                <span>Get Started Today</span>
-              </span>
-            </button>
-            
-            <button className="group px-8 py-4 border-2 border-white/50 hover:border-white hover:bg-white/10 font-semibold text-lg rounded-2xl transform hover:scale-105 transition-all duration-300">
-              <span className="flex items-center space-x-2">
-                <i className="fas fa-info-circle"></i>
-                <span>Learn More</span>
-              </span>
-            </button>
+        {/* Footer */}
+        <footer style={{ padding: '32px 0', borderTop: '1px solid var(--glass-border)', textAlign: 'center' }}>
+          <div className="container">
+            <p style={{ fontSize: 13, color: 'var(--white-muted)' }}>© 2025 ResolveIT — Smart India Hackathon 2025</p>
           </div>
-        </div>
-      </section>
+        </footer>
+      </div>
     </div>
   )
 }

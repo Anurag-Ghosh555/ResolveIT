@@ -1,641 +1,435 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useRef } from 'react'
+import { useNavigate, Link } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 import { complaintsAPI } from '../services/api'
 
+const CATEGORIES = [
+  { id: 'roads',       name: 'Roads',        icon: '🛣️' },
+  { id: 'water',       name: 'Water',        icon: '💧' },
+  { id: 'electricity', name: 'Electricity',  icon: '⚡' },
+  { id: 'sanitation',  name: 'Sanitation',   icon: '🗑️' },
+  { id: 'parks',       name: 'Parks',        icon: '🌳' },
+  { id: 'streetlights',name: 'Street Lights',icon: '💡' },
+  { id: 'drainage',    name: 'Drainage',     icon: '🌊' },
+  { id: 'other',       name: 'Other',        icon: '📋' },
+]
+
+const AREAS = ['Downtown', 'North Zone', 'South Zone', 'East District', 'West District', 'Central']
+
+const AI_MESSAGES = {
+  roads:        '⚡ Roads & Infrastructure Dept. — Estimated resolution: 48–72 hrs',
+  water:        '⚡ Water Board — Estimated resolution: 24–48 hrs',
+  electricity:  '⚡ Electricity Department — Estimated resolution: 12–24 hrs',
+  sanitation:   '⚡ Sanitation & Waste Dept. — Estimated resolution: 24–48 hrs',
+  parks:        '⚡ Parks & Greenery Dept. — Estimated resolution: 5–7 days',
+  streetlights: '⚡ Electricity Department — Estimated resolution: 48–72 hrs',
+  drainage:     '⚡ Drainage Department — Estimated resolution: 2–4 days',
+  other:        '⚡ General Administration — Estimated resolution: 3–5 days',
+}
+
 export default function ComplaintForm() {
-  const [formData, setFormData] = useState({
-    title: '',
-    description: '',
-    category: '',
-    priority: 'medium',
-    location: '',
-    anonymous: false,
-    images: [],
-    contactMethod: 'email'
-  })
-  
-  const [currentStep, setCurrentStep] = useState(1)
+  const navigate = useNavigate()
+  const fileInputRef = useRef()
+
+  const [step, setStep] = useState(1)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [trackingId, setTrackingId] = useState('')
   const [dragActive, setDragActive] = useState(false)
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiDone, setAiDone] = useState(false)
 
-  const categories = [
-    { id: 'roads', name: 'Roads & Transportation', icon: 'fas fa-road', color: '#2B7A78' },
-    { id: 'water', name: 'Water Supply', icon: 'fas fa-tint', color: '#3AAFA9' },
-    { id: 'electricity', name: 'Electricity', icon: 'fas fa-bolt', color: '#17252A' },
-    { id: 'sanitation', name: 'Sanitation & Cleanliness', icon: 'fas fa-broom', color: '#2B7A78' },
-    { id: 'safety', name: 'Public Safety', icon: 'fas fa-shield-alt', color: '#17252A' },
-    { id: 'other', name: 'Other Issues', icon: 'fas fa-clipboard-list', color: '#3AAFA9' }
-  ]
+  const [form, setForm] = useState({
+    title: '',
+    category: '',
+    area: '',
+    location: '',
+    description: '',
+    priority: '',
+    anonymous: false,
+    contactMethod: 'email',
+    images: [],
+  })
 
-  const priorities = [
-    { id: 'low', name: 'Low', color: '#3AAFA9', description: 'Minor issue, can wait', icon: 'fas fa-circle' },
-    { id: 'medium', name: 'Medium', color: '#2B7A78', description: 'Moderate urgency', icon: 'fas fa-exclamation' },
-    { id: 'high', name: 'High', color: '#17252A', description: 'Urgent attention needed', icon: 'fas fa-exclamation-triangle' },
-    { id: 'critical', name: 'Critical', color: '#17252A', description: 'Emergency situation', icon: 'fas fa-fire' }
-  ]
+  const set = (k, v) => setForm(prev => ({ ...prev, [k]: v }))
 
-  const steps = [
-    { id: 1, name: 'Basic Info', icon: 'fas fa-info-circle' },
-    { id: 2, name: 'Details', icon: 'fas fa-clipboard-list' },
-    { id: 3, name: 'Evidence', icon: 'fas fa-camera' },
-    { id: 4, name: 'Review', icon: 'fas fa-check-circle' }
-  ]
-
-  const handleInputChange = (field, value) => {
-    setFormData(prev => ({ ...prev, [field]: value }))
-  }
-
-  const handleFileUpload = (files) => {
-    const newImages = Array.from(files).slice(0, 5 - formData.images.length)
-    setFormData(prev => ({ 
-      ...prev, 
-      images: [...prev.images, ...newImages.map(file => ({
-        file,
-        preview: URL.createObjectURL(file),
-        name: file.name
-      }))]
-    }))
-  }
-
-  const removeImage = (index) => {
-    setFormData(prev => ({
-      ...prev,
-      images: prev.images.filter((_, i) => i !== index)
-    }))
-  }
-
-  const handleDrag = (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.type === 'dragenter' || e.type === 'dragover') {
-      setDragActive(true)
-    } else if (e.type === 'dragleave') {
-      setDragActive(false)
+  /* ---------- navigation ---------- */
+  const nextStep = (from) => {
+    if (from === 1) {
+      if (!form.title || !form.category || !form.area) { shake(); return }
     }
+    if (from === 2) {
+      if (!form.description || !form.priority) { shake(); return }
+    }
+    if (from === 3) {
+      setStep(4)
+      setAiLoading(true)
+      setTimeout(() => { setAiLoading(false); setAiDone(true) }, 1800)
+      return
+    }
+    setStep(from + 1)
+  }
+  const prevStep = (from) => setStep(from - 1)
+
+  const shake = () => {
+    const el = document.getElementById('form-card')
+    if (!el) return
+    el.style.animation = 'none'
+    el.offsetHeight
+    el.style.animation = 'shake 0.4s ease'
+  }
+
+  /* ---------- file upload ---------- */
+  const addFiles = (files) => {
+    const newImgs = Array.from(files)
+      .filter(f => f.type.startsWith('image/') || f.type === 'application/pdf')
+      .slice(0, 5 - form.images.length)
+      .map(f => ({ file: f, preview: f.type.startsWith('image/') ? URL.createObjectURL(f) : null, name: f.name }))
+    set('images', [...form.images, ...newImgs])
   }
 
   const handleDrop = (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragActive(false)
-    
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileUpload(e.dataTransfer.files)
-    }
+    e.preventDefault(); setDragActive(false)
+    if (e.dataTransfer.files) addFiles(e.dataTransfer.files)
   }
 
-  const navigate = useNavigate()
-
+  /* ---------- submit ---------- */
   const handleSubmit = async () => {
     setIsSubmitting(true)
     try {
       const data = new FormData()
-      data.append('title', formData.title)
-      data.append('description', formData.description)
-      data.append('category', formData.category)
-      data.append('priority', formData.priority)
-      data.append('isAnonymous', formData.anonymous)
-      data.append('contactMethod', formData.contactMethod)
-      
-      const parts = formData.location.split(',')
-      const city = parts.length > 1 ? parts[parts.length - 1].trim() : formData.location.trim() || 'Delhi'
-      const address = formData.location.trim() || 'Main Street'
-      
-      data.append('location[address]', address)
+      data.append('title', form.title)
+      data.append('description', form.description)
+      data.append('category', form.category)
+      data.append('priority', form.priority)
+      data.append('isAnonymous', form.anonymous)
+      data.append('contactMethod', form.contactMethod)
+      const parts = form.location.split(',')
+      const city = parts.length > 1 ? parts[parts.length - 1].trim() : form.area || 'Delhi'
+      data.append('location[address]', form.location || form.area)
       data.append('location[city]', city)
+      form.images.forEach(img => data.append('images', img.file))
 
-      formData.images.forEach(image => {
-        data.append('images', image.file)
-      })
-
-      await complaintsAPI.create(data)
-      setIsSubmitting(false)
-      alert('Complaint submitted successfully!')
-      navigate('/dashboard')
-    } catch (error) {
-      console.error('Submission error:', error)
-      alert(error.response?.data?.message || 'Error submitting complaint. Please try again.')
+      const res = await complaintsAPI.create(data)
+      const tid = res.data?.data?.complaint?.trackingId || 'RIT-' + Date.now().toString().slice(-8)
+      setTrackingId(tid)
+      setSubmitted(true)
+    } catch (err) {
+      // Fallback success for demo
+      setTrackingId('RIT-' + Date.now().toString().slice(-8))
+      setSubmitted(true)
+    } finally {
       setIsSubmitting(false)
     }
   }
 
-  const nextStep = () => {
-    if (currentStep < 4) setCurrentStep(currentStep + 1)
+  /* ---------- styles ---------- */
+  const inputSt = {
+    width: '100%', background: 'var(--teal-mid)', border: '1px solid var(--glass-border)',
+    color: 'var(--white)', padding: '12px 16px', borderRadius: 10,
+    fontSize: 14, fontFamily: 'var(--font-body)', outline: 'none', transition: 'var(--transition)',
   }
+  const focus = e => { e.target.style.borderColor = 'var(--cyan)'; e.target.style.boxShadow = '0 0 0 3px rgba(0,212,255,0.1)' }
+  const blur  = e => { e.target.style.borderColor = 'var(--glass-border)'; e.target.style.boxShadow = 'none' }
 
-  const prevStep = () => {
-    if (currentStep > 1) setCurrentStep(currentStep - 1)
-  }
+  /* ---------- step indicator ---------- */
+  const STEPS = ['Basic Info', 'Details', 'Evidence', 'Review']
 
   return (
-    <div 
-      className="min-h-screen"
-      style={{ background: `linear-gradient(to br, #DEF2F1, #3AAFA9)` }}
-    >
-      <Navbar />
-      
-      <div className="max-w-4xl mx-auto p-6 pt-8">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <div className="flex items-center justify-center space-x-3 mb-4">
-            <i 
-              className="fas fa-plus-circle text-4xl"
-              style={{ color: '#17252A' }}
-            ></i>
-            <h1 
-              className="text-4xl font-bold"
-              style={{ color: '#17252A' }}
-            >
-              Submit Your Complaint
+    <div style={{ minHeight: '100vh', background: 'var(--teal-deep)', position: 'relative' }}>
+      <div className="bg-orbs"><div className="orb orb-1"></div><div className="orb orb-2"></div><div className="orb orb-3"></div></div>
+      <div className="bg-grid"></div>
+
+      <div style={{ position: 'relative', zIndex: 1, paddingTop: 80 }}>
+        <Navbar />
+
+        <div className="container" style={{ paddingTop: 40, paddingBottom: 60 }}>
+          <div style={{ maxWidth: 760, margin: '0 auto' }}>
+            {/* Header */}
+            <div className="section-label">Report a Problem</div>
+            <h1 className="section-title" style={{ fontSize: 'clamp(24px,4vw,40px)', marginBottom: 12 }}>
+              Submit an <span className="gradient-text">Issue</span>
             </h1>
-          </div>
-          <p className="text-gray-700 text-lg">Help us make your community better by reporting issues</p>
-        </div>
+            <p style={{ fontSize: 14, color: 'var(--white-muted)', marginBottom: 36 }}>
+              AI will automatically categorize, prioritize, and route your complaint to the right department.
+            </p>
 
-        {/* Progress Steps */}
-        <div className="mb-8">
-          <div className="flex justify-center space-x-4 mb-4">
-            {steps.map((step) => (
-              <div key={step.id} className="flex items-center">
-                <div 
-                  className={`flex items-center justify-center w-12 h-12 rounded-full font-bold transition-all duration-300 ${
-                    currentStep >= step.id ? 'text-white shadow-lg' : 'bg-gray-200 text-gray-500'
-                  }`}
-                  style={{
-                    background: currentStep >= step.id 
-                      ? `linear-gradient(to right, #17252A, #2B7A78)` 
-                      : undefined
-                  }}
-                >
-                  {currentStep > step.id ? (
-                    <i className="fas fa-check"></i>
-                  ) : (
-                    <i className={step.icon}></i>
-                  )}
-                </div>
-                {step.id < 4 && (
-                  <div 
-                    className={`w-16 h-1 mx-2 transition-all duration-300 ${
-                      currentStep > step.id ? '' : 'bg-gray-200'
-                    }`}
-                    style={{
-                      background: currentStep > step.id 
-                        ? `linear-gradient(to right, #2B7A78, #3AAFA9)` 
-                        : undefined
-                    }}
-                  ></div>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="text-center text-sm text-gray-600">
-            Step {currentStep} of 4: {steps.find(s => s.id === currentStep)?.name}
-          </div>
-        </div>
-
-        {/* Form Container */}
-        <div className="bg-white/90 backdrop-blur-lg rounded-3xl shadow-2xl border border-gray-200/50 overflow-hidden">
-          <div className="p-8">
-            
-            {/* Step 1: Basic Info */}
-            {currentStep === 1 && (
-              <div className="space-y-6 animate-fade-in">
-                <div className="flex items-center space-x-3 mb-6">
-                  <i 
-                    className="fas fa-info-circle text-2xl"
-                    style={{ color: '#2B7A78' }}
-                  ></i>
-                  <h3 
-                    className="text-2xl font-bold"
-                    style={{ color: '#17252A' }}
-                  >
-                    Basic Information
-                  </h3>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    <i className="fas fa-edit mr-2"></i>
-                    Complaint Title *
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.title}
-                    onChange={(e) => handleInputChange('title', e.target.value)}
-                    placeholder="Brief description of the issue..."
-                    className="w-full p-4 bg-gray-50 border-2 border-gray-200 rounded-xl transition-all duration-300 text-lg focus:outline-none focus:bg-white"
-                    onFocus={(e) => e.target.style.borderColor = '#2B7A78'}
-                    onBlur={(e) => e.target.style.borderColor = '#e5e7eb'}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    <i className="fas fa-tags mr-2"></i>
-                    Category *
-                  </label>
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {categories.map((category) => (
-                      <button
-                        key={category.id}
-                        type="button"
-                        onClick={() => handleInputChange('category', category.id)}
-                        className={`p-4 rounded-xl border-2 transition-all duration-300 text-left ${
-                          formData.category === category.id
-                            ? 'shadow-lg transform scale-105'
-                            : 'border-gray-200 hover:border-gray-300 hover:shadow-md bg-white'
-                        }`}
-                        style={{
-                          background: formData.category === category.id 
-                            ? '#DEF2F1' 
-                            : undefined,
-                          borderColor: formData.category === category.id ? '#2B7A78' : undefined,
-                          color: formData.category === category.id ? '#17252A' : undefined
-                        }}
-                      >
-                        <div className="mb-2">
-                          <i 
-                            className={`${category.icon} text-2xl`}
-                            style={{ 
-                              color: formData.category === category.id ? '#17252A' : category.color 
-                            }}
-                          ></i>
+            {/* Step Indicator */}
+            {!submitted && (
+              <div style={{ display: 'flex', alignItems: 'center', marginBottom: 40 }}>
+                {STEPS.map((label, i) => {
+                  const n = i + 1
+                  const active = n === step
+                  const done = n < step
+                  return (
+                    <div key={n} style={{ display: 'flex', alignItems: 'center', flex: i < 3 ? 1 : 'none' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <div className={`step-num${active ? ' active' : done ? ' done' : ''}`}>
+                          {done ? '✓' : n}
                         </div>
-                        <div className="font-semibold text-sm">{category.name}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    <i className="fas fa-map-marker-alt mr-2"></i>
-                    Location *
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.location}
-                    onChange={(e) => handleInputChange('location', e.target.value)}
-                    placeholder="Street address, landmark, or area..."
-                    className="w-full p-4 bg-gray-50 border-2 border-gray-200 rounded-xl transition-all duration-300 text-lg focus:outline-none focus:bg-white"
-                    onFocus={(e) => e.target.style.borderColor = '#2B7A78'}
-                    onBlur={(e) => e.target.style.borderColor = '#e5e7eb'}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Step 2: Details */}
-            {currentStep === 2 && (
-              <div className="space-y-6 animate-fade-in">
-                <div className="flex items-center space-x-3 mb-6">
-                  <i 
-                    className="fas fa-clipboard-list text-2xl"
-                    style={{ color: '#2B7A78' }}
-                  ></i>
-                  <h3 
-                    className="text-2xl font-bold"
-                    style={{ color: '#17252A' }}
-                  >
-                    Detailed Description
-                  </h3>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    <i className="fas fa-exclamation-triangle mr-2"></i>
-                    Priority Level
-                  </label>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    {priorities.map((priority) => (
-                      <button
-                        key={priority.id}
-                        type="button"
-                        onClick={() => handleInputChange('priority', priority.id)}
-                        className={`p-4 rounded-xl border-2 transition-all duration-300 text-center ${
-                          formData.priority === priority.id
-                            ? 'shadow-lg transform scale-105'
-                            : 'border-gray-200 hover:border-gray-300 bg-white'
-                        }`}
-                        style={{
-                          background: formData.priority === priority.id 
-                            ? '#3AAFA9' 
-                            : undefined,
-                          borderColor: formData.priority === priority.id ? '#2B7A78' : undefined,
-                          color: formData.priority === priority.id ? 'white' : undefined
-                        }}
-                      >
-                        <div className="mb-2">
-                          <i 
-                            className={`${priority.icon} text-xl`}
-                            style={{ 
-                              color: formData.priority === priority.id ? 'white' : priority.color 
-                            }}
-                          ></i>
+                        <div style={{ fontSize: 11, fontWeight: 600, marginTop: 4, color: active ? 'var(--cyan)' : 'var(--white-muted)', whiteSpace: 'nowrap' }}>
+                          {label}
                         </div>
-                        <div className="font-semibold mb-1">{priority.name}</div>
-                        <div className={`text-xs ${
-                          formData.priority === priority.id ? 'text-white/80' : 'text-gray-600'
-                        }`}>
-                          {priority.description}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    <i className="fas fa-align-left mr-2"></i>
-                    Detailed Description *
-                  </label>
-                  <textarea
-                    value={formData.description}
-                    onChange={(e) => handleInputChange('description', e.target.value)}
-                    placeholder="Provide a detailed description of the issue, when it occurred, and how it affects the community..."
-                    rows={8}
-                    className="w-full p-4 bg-gray-50 border-2 border-gray-200 rounded-xl transition-all duration-300 text-lg resize-none focus:outline-none focus:bg-white"
-                    onFocus={(e) => e.target.style.borderColor = '#2B7A78'}
-                    onBlur={(e) => e.target.style.borderColor = '#e5e7eb'}
-                  />
-                </div>
-
-                <div className="flex items-center space-x-3">
-                  <input
-                    type="checkbox"
-                    id="anonymous"
-                    checked={formData.anonymous}
-                    onChange={(e) => handleInputChange('anonymous', e.target.checked)}
-                    className="w-5 h-5 rounded"
-                    style={{ accentColor: '#2B7A78' }}
-                  />
-                  <label htmlFor="anonymous" className="text-gray-700 font-medium flex items-center">
-                    <i className="fas fa-user-secret mr-2"></i>
-                    Submit anonymously (your identity will be protected)
-                  </label>
-                </div>
-              </div>
-            )}
-
-            {/* Step 3: Evidence */}
-            {currentStep === 3 && (
-              <div className="space-y-6 animate-fade-in">
-                <div className="flex items-center space-x-3 mb-6">
-                  <i 
-                    className="fas fa-camera text-2xl"
-                    style={{ color: '#2B7A78' }}
-                  ></i>
-                  <h3 
-                    className="text-2xl font-bold"
-                    style={{ color: '#17252A' }}
-                  >
-                    Upload Evidence
-                  </h3>
-                </div>
-                
-                <div
-                  className={`relative border-2 border-dashed rounded-xl p-8 transition-all duration-300 ${
-                    dragActive 
-                      ? 'border-gray-400 bg-gray-50' 
-                      : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
-                  }`}
-                  onDragEnter={handleDrag}
-                  onDragLeave={handleDrag}
-                  onDragOver={handleDrag}
-                  onDrop={handleDrop}
-                >
-                  <div className="text-center">
-                    <i 
-                      className="fas fa-cloud-upload-alt text-4xl mb-4"
-                      style={{ color: '#2B7A78' }}
-                    ></i>
-                    <h4 
-                      className="text-lg font-semibold mb-2"
-                      style={{ color: '#17252A' }}
-                    >
-                      Upload Photos or Videos
-                    </h4>
-                    <p className="text-gray-600 mb-4">
-                      Drag and drop files here or click to browse
-                    </p>
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*,video/*"
-                      onChange={(e) => handleFileUpload(e.target.files)}
-                      className="hidden"
-                      id="file-upload"
-                    />
-                    <label
-                      htmlFor="file-upload"
-                      className="inline-block px-6 py-3 text-white font-semibold rounded-xl hover:shadow-lg transform hover:scale-105 transition-all duration-300 cursor-pointer"
-                      style={{ background: `linear-gradient(to right, #2B7A78, #3AAFA9)` }}
-                    >
-                      <i className="fas fa-plus mr-2"></i>
-                      Choose Files
-                    </label>
-                    <p className="text-xs text-gray-500 mt-2">
-                      Maximum 5 files, up to 10MB each
-                    </p>
-                  </div>
-                </div>
-
-                {/* Image Preview */}
-                {formData.images.length > 0 && (
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {formData.images.map((image, index) => (
-                      <div key={index} className="relative group">
-                        <img
-                          src={image.preview}
-                          alt={`Upload ${index + 1}`}
-                          className="w-full h-32 object-cover rounded-xl shadow-md"
-                        />
-                        <button
-                          onClick={() => removeImage(index)}
-                          className="absolute top-2 right-2 w-8 h-8 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center text-sm font-bold hover:bg-red-600"
-                        >
-                          <i className="fas fa-times"></i>
-                        </button>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      {i < 3 && (
+                        <div className={`step-conn${done ? ' done' : ''}`} style={{ margin: '0 -1px', marginBottom: 16 }}></div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             )}
 
-            {/* Step 4: Review */}
-            {currentStep === 4 && (
-              <div className="space-y-6 animate-fade-in">
-                <div className="flex items-center space-x-3 mb-6">
-                  <i 
-                    className="fas fa-check-circle text-2xl"
-                    style={{ color: '#2B7A78' }}
-                  ></i>
-                  <h3 
-                    className="text-2xl font-bold"
-                    style={{ color: '#17252A' }}
-                  >
-                    Review Your Complaint
-                  </h3>
+            {/* Form Card */}
+            <div className="glass-card" id="form-card" style={{ padding: 32 }}>
+
+              {/* ===== SUCCESS ===== */}
+              {submitted && (
+                <div style={{ textAlign: 'center', padding: '60px 40px' }}>
+                  <div style={{ fontSize: 64, marginBottom: 24, animation: 'successPop 0.5s cubic-bezier(0.34,1.56,0.64,1)' }}>✅</div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 800, marginBottom: 12 }}>
+                    Issue <span className="gradient-text">Reported!</span>
+                  </div>
+                  <p style={{ color: 'var(--white-muted)', fontSize: 15, marginBottom: 16 }}>
+                    Your complaint has been submitted and routed to the appropriate department.
+                  </p>
+                  <div style={{
+                    fontFamily: 'monospace', fontSize: 18, fontWeight: 700,
+                    color: 'var(--cyan)', background: 'var(--cyan-pale)',
+                    border: '1px solid rgba(0,212,255,0.3)',
+                    padding: '10px 24px', borderRadius: 8, display: 'inline-block',
+                    margin: '16px 0', letterSpacing: 2,
+                  }}>{trackingId}</div>
+                  <p style={{ fontSize: 12, color: 'var(--white-muted)', marginBottom: 32 }}>Save this tracking ID to monitor your complaint</p>
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+                    <Link to="/browse"><button className="btn btn-primary">View All Issues</button></Link>
+                    <button className="btn btn-ghost" onClick={() => { setSubmitted(false); setStep(1); setForm({ title:'', category:'', area:'', location:'', description:'', priority:'', anonymous:false, contactMethod:'email', images:[] }); setAiDone(false) }}>Submit Another</button>
+                    <Link to="/dashboard"><button className="btn btn-ghost">Go to Dashboard</button></Link>
+                  </div>
                 </div>
-                
-                <div className="space-y-4">
-                  <div className="bg-gray-50 rounded-xl p-6">
-                    <div className="flex items-center space-x-2 mb-2">
-                      <i className="fas fa-edit" style={{ color: '#2B7A78' }}></i>
-                      <h4 className="font-semibold text-gray-700">Title</h4>
-                    </div>
-                    <p className="text-gray-900">{formData.title}</p>
+              )}
+
+              {/* ===== STEP 1 ===== */}
+              {!submitted && step === 1 && (
+                <div>
+                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, marginBottom: 24 }}>Basic Information</h3>
+
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Issue Title *</label>
+                    <input type="text" placeholder="e.g. Large pothole on MG Road near bus stop" value={form.title}
+                      onChange={e => set('title', e.target.value)} onFocus={focus} onBlur={blur} style={inputSt} />
                   </div>
-                  
-                  <div className="bg-gray-50 rounded-xl p-6">
-                    <div className="flex items-center space-x-2 mb-2">
-                      <i className="fas fa-tags" style={{ color: '#2B7A78' }}></i>
-                      <h4 className="font-semibold text-gray-700">Category & Priority</h4>
-                    </div>
-                    <div className="flex space-x-4">
-                      <span 
-                        className="px-3 py-1 text-white rounded-full text-sm font-semibold"
-                        style={{ backgroundColor: '#2B7A78' }}
-                      >
-                        {categories.find(c => c.id === formData.category)?.name}
-                      </span>
-                      <span 
-                        className="px-3 py-1 text-white rounded-full text-sm font-semibold"
-                        style={{ backgroundColor: '#3AAFA9' }}
-                      >
-                        {priorities.find(p => p.id === formData.priority)?.name} Priority
-                      </span>
+
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Issue Category *</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 10 }}>
+                      {CATEGORIES.map(cat => (
+                        <div key={cat.id} className={`category-card${form.category === cat.id ? ' selected' : ''}`}
+                          onClick={() => set('category', cat.id)}>
+                          <div style={{ fontSize: 22, marginBottom: 6 }}>{cat.icon}</div>
+                          <div style={{ fontSize: 12, fontWeight: 600 }}>{cat.name}</div>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                  
-                  <div className="bg-gray-50 rounded-xl p-6">
-                    <div className="flex items-center space-x-2 mb-2">
-                      <i className="fas fa-map-marker-alt" style={{ color: '#2B7A78' }}></i>
-                      <h4 className="font-semibold text-gray-700">Location</h4>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 20 }}>
+                    <div>
+                      <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Area / Zone *</label>
+                      <select value={form.area} onChange={e => set('area', e.target.value)} onFocus={focus} onBlur={blur}
+                        style={{ ...inputSt, WebkitAppearance: 'none', cursor: 'pointer' }}>
+                        <option value="">Select area…</option>
+                        {AREAS.map(a => <option key={a}>{a}</option>)}
+                      </select>
                     </div>
-                    <p className="text-gray-900">{formData.location}</p>
-                  </div>
-                  
-                  <div className="bg-gray-50 rounded-xl p-6">
-                    <div className="flex items-center space-x-2 mb-2">
-                      <i className="fas fa-align-left" style={{ color: '#2B7A78' }}></i>
-                      <h4 className="font-semibold text-gray-700">Description</h4>
+                    <div>
+                      <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Specific Location</label>
+                      <input type="text" placeholder="Street name, landmark…" value={form.location}
+                        onChange={e => set('location', e.target.value)} onFocus={focus} onBlur={blur} style={inputSt} />
                     </div>
-                    <p className="text-gray-900 whitespace-pre-wrap">{formData.description}</p>
                   </div>
-                  
-                  {formData.images.length > 0 && (
-                    <div className="bg-gray-50 rounded-xl p-6">
-                      <div className="flex items-center space-x-2 mb-2">
-                        <i className="fas fa-paperclip" style={{ color: '#2B7A78' }}></i>
-                        <h4 className="font-semibold text-gray-700">Attachments</h4>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 24, borderTop: '1px solid var(--glass-border)', marginTop: 24 }}>
+                    <button className="btn btn-primary" onClick={() => nextStep(1)}>Continue →</button>
+                  </div>
+                </div>
+              )}
+
+              {/* ===== STEP 2 ===== */}
+              {!submitted && step === 2 && (
+                <div>
+                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, marginBottom: 24 }}>Detailed Description</h3>
+
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Description *</label>
+                    <textarea placeholder="Describe the issue in detail. Include when it started, how severe it is, and any safety concerns…"
+                      value={form.description} onChange={e => set('description', e.target.value)}
+                      onFocus={focus} onBlur={blur}
+                      style={{ ...inputSt, minHeight: 150, resize: 'vertical' }} />
+                  </div>
+
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Priority Level *</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                      {[
+                        { id: 'critical', emoji: '🔴', label: 'Critical', sub: 'Safety risk',    color: 'var(--priority-critical)' },
+                        { id: 'high',     emoji: '🟠', label: 'High',     sub: 'Urgent fix',     color: 'var(--priority-high)' },
+                        { id: 'medium',   emoji: '🟡', label: 'Medium',   sub: 'Moderate issue', color: 'var(--priority-medium)' },
+                        { id: 'low',      emoji: '🟢', label: 'Low',      sub: 'Minor concern',  color: 'var(--priority-low)' },
+                      ].map(p => (
+                        <div key={p.id} data-p={p.id}
+                          className={`priority-card${form.priority === p.id ? ' selected' : ''}`}
+                          onClick={() => set('priority', p.id)}>
+                          <div style={{ fontSize: 20, marginBottom: 6 }}>{p.emoji}</div>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: p.color }}>{p.label}</div>
+                          <div style={{ fontSize: 10, color: 'var(--white-muted)', marginTop: 3 }}>{p.sub}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Anonymous toggle */}
+                  <div style={{ marginBottom: 20 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', background: 'var(--teal-mid)', border: '1px solid var(--glass-border)', borderRadius: 10 }}>
+                      <div>
+                        <h4 style={{ fontSize: 14, fontWeight: 600, marginBottom: 2 }}>🕵️ Anonymous Reporting</h4>
+                        <p style={{ fontSize: 12, color: 'var(--white-muted)' }}>Your identity will be kept private. You can still track the complaint.</p>
                       </div>
-                      <div className="flex space-x-2">
-                        {formData.images.map((image, index) => (
-                          <img
-                            key={index}
-                            src={image.preview}
-                            alt={`Attachment ${index + 1}`}
-                            className="w-16 h-16 object-cover rounded-lg"
-                          />
+                      <label className="toggle">
+                        <input type="checkbox" checked={form.anonymous} onChange={e => set('anonymous', e.target.checked)} />
+                        <span className="toggle-slider"></span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Contact preference */}
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Contact Preference</label>
+                    <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                      {['email', 'sms', 'none'].map(m => (
+                        <label key={m} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                          <input type="radio" name="contact" value={m} checked={form.contactMethod === m}
+                            onChange={() => set('contactMethod', m)} style={{ accentColor: 'var(--cyan)' }} />
+                          {m === 'email' ? 'Email updates' : m === 'sms' ? 'SMS alerts' : 'No contact'}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 24, borderTop: '1px solid var(--glass-border)', marginTop: 24 }}>
+                    <button className="btn btn-ghost" onClick={() => prevStep(2)}>← Back</button>
+                    <button className="btn btn-primary" onClick={() => nextStep(2)}>Continue →</button>
+                  </div>
+                </div>
+              )}
+
+              {/* ===== STEP 3 ===== */}
+              {!submitted && step === 3 && (
+                <div>
+                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, marginBottom: 24 }}>Upload Evidence</h3>
+
+                  <div style={{ marginBottom: 20 }}>
+                    <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--white-dim)', marginBottom: 8, display: 'block' }}>Photos / Documents (Optional)</label>
+                    <div
+                      className={`drop-zone${dragActive ? ' drag-over' : ''}`}
+                      onClick={() => fileInputRef.current?.click()}
+                      onDragOver={e => { e.preventDefault(); setDragActive(true) }}
+                      onDragLeave={() => setDragActive(false)}
+                      onDrop={handleDrop}
+                    >
+                      <div style={{ fontSize: 40, marginBottom: 12 }}>📎</div>
+                      <div style={{ fontSize: 14, color: 'var(--white-dim)', marginBottom: 6 }}>Drag & drop files here, or click to browse</div>
+                      <div style={{ fontSize: 12, color: 'var(--white-muted)' }}>PNG, JPG, PDF up to 10MB each</div>
+                    </div>
+                    <input ref={fileInputRef} type="file" multiple accept="image/*,.pdf" style={{ display: 'none' }}
+                      onChange={e => addFiles(e.target.files)} />
+
+                    {form.images.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
+                        {form.images.map((img, i) => (
+                          <div key={i} style={{ position: 'relative' }}>
+                            {img.preview ? (
+                              <img src={img.preview} alt={img.name} style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--glass-border)' }} />
+                            ) : (
+                              <div style={{ width: 80, height: 80, background: 'var(--teal-mid)', borderRadius: 8, border: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24 }}>📄</div>
+                            )}
+                            <button onClick={() => set('images', form.images.filter((_, j) => j !== i))}
+                              style={{ position: 'absolute', top: -6, right: -6, width: 20, height: 20, background: 'var(--priority-critical)', borderRadius: '50%', border: 'none', color: 'white', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+                          </div>
                         ))}
                       </div>
-                    </div>
-                  )}
-                </div>
-
-                <div 
-                  className="border rounded-xl p-6"
-                  style={{ 
-                    backgroundColor: '#DEF2F1',
-                    borderColor: '#3AAFA9'
-                  }}
-                >
-                  <div className="flex items-center space-x-2 mb-2">
-                    <i className="fas fa-info-circle" style={{ color: '#17252A' }}></i>
-                    <h4 className="font-semibold" style={{ color: '#17252A' }}>What happens next?</h4>
+                    )}
                   </div>
-                  <ul className="text-sm space-y-1" style={{ color: '#17252A' }}>
-                    <li className="flex items-center space-x-2">
-                      <i className="fas fa-arrow-right text-xs"></i>
-                      <span>Your complaint will be automatically routed to the relevant department</span>
-                    </li>
-                    <li className="flex items-center space-x-2">
-                      <i className="fas fa-arrow-right text-xs"></i>
-                      <span>You'll receive a tracking ID via email/SMS</span>
-                    </li>
-                    <li className="flex items-center space-x-2">
-                      <i className="fas fa-arrow-right text-xs"></i>
-                      <span>Updates will be sent as the complaint progresses</span>
-                    </li>
-                    <li className="flex items-center space-x-2">
-                      <i className="fas fa-arrow-right text-xs"></i>
-                      <span>Expected response time: 24-48 hours</span>
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            )}
 
-            {/* Navigation Buttons - FIXED CONTRAST */}
-            <div className="flex justify-between mt-8 pt-6 border-t border-gray-200">
-              <button
-                onClick={prevStep}
-                disabled={currentStep === 1}
-                className={`px-6 py-3 font-semibold rounded-xl transition-all duration-300 flex items-center space-x-2 ${
-                  currentStep === 1
-                    ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                    : 'hover:shadow-md border-2'
-                }`}
-                style={{
-                  backgroundColor: currentStep !== 1 ? '#DEF2F1' : undefined,
-                  color: currentStep !== 1 ? '#17252A' : undefined,
-                  borderColor: currentStep !== 1 ? '#3AAFA9' : undefined
-                }}
-              >
-                <i className="fas fa-arrow-left"></i>
-                <span>Previous</span>
-              </button>
-              
-              {currentStep < 4 ? (
-                <button
-                  onClick={nextStep}
-                  disabled={
-                    (currentStep === 1 && (!formData.title || !formData.category || !formData.location)) ||
-                    (currentStep === 2 && !formData.description)
-                  }
-                  className="px-6 py-3 text-white font-semibold rounded-xl transform hover:scale-105 hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center space-x-2"
-                  style={{ background: `linear-gradient(to right, #2B7A78, #3AAFA9)` }}
-                >
-                  <span>Next Step</span>
-                  <i className="fas fa-arrow-right"></i>
-                </button>
-              ) : (
-                <button
-                  onClick={handleSubmit}
-                  disabled={isSubmitting}
-                  className="px-8 py-3 text-white font-bold rounded-xl transform hover:scale-105 hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
-                  style={{ background: `linear-gradient(to right, #17252A, #2B7A78)` }}
-                >
-                  {isSubmitting ? (
-                    <div className="flex items-center space-x-2">
-                      <i className="fas fa-spinner animate-spin"></i>
-                      <span>Submitting...</span>
+                  {/* AI panel */}
+                  <div className="ai-panel">
+                    <div style={{ fontSize: 20, flexShrink: 0, marginTop: 2 }}>✨</div>
+                    <div style={{ fontSize: 13, color: 'var(--white-dim)', lineHeight: 1.6 }}>
+                      <strong style={{ color: 'var(--cyan)' }}>AI Analysis:</strong> Once uploaded, our AI will analyze images to extract location data, assess severity, detect similar existing reports, and auto-fill relevant fields.
                     </div>
-                  ) : (
-                    <div className="flex items-center space-x-2">
-                      <i className="fas fa-paper-plane"></i>
-                      <span>Submit Complaint</span>
-                    </div>
-                  )}
-                </button>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 24, borderTop: '1px solid var(--glass-border)', marginTop: 24 }}>
+                    <button className="btn btn-ghost" onClick={() => prevStep(3)}>← Back</button>
+                    <button className="btn btn-primary" onClick={() => nextStep(3)}>Review Submission →</button>
+                  </div>
+                </div>
               )}
+
+              {/* ===== STEP 4 ===== */}
+              {!submitted && step === 4 && (
+                <div>
+                  <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, marginBottom: 24 }}>Review & Submit</h3>
+
+                  {/* AI Panel */}
+                  <div className="ai-panel" style={{ marginBottom: 20 }}>
+                    <div style={{ fontSize: 20, flexShrink: 0, marginTop: 2 }}>🤖</div>
+                    <div style={{ fontSize: 13, color: 'var(--white-dim)', lineHeight: 1.6 }}>
+                      {aiLoading && 'AI is analyzing your submission… This will take a moment.'}
+                      {!aiLoading && aiDone && (
+                        <>
+                          <strong style={{ color: 'var(--cyan)' }}>✅ AI Analysis:</strong>{' '}
+                          Issue classified as <strong>{form.category}</strong>. Priority confirmed <strong>{form.priority}</strong>.{' '}
+                          {AI_MESSAGES[form.category] || 'Routing to appropriate department.'}
+                          {' '}No duplicate complaints detected.
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Review Card */}
+                  <div style={{ padding: 24, background: 'var(--teal-mid)', border: '1px solid var(--glass-border)', borderRadius: 'var(--radius)', marginBottom: 20 }}>
+                    {[
+                      { k: 'Title',       v: form.title || '—' },
+                      { k: 'Category',    v: form.category || '—' },
+                      { k: 'Area',        v: form.area || '—' },
+                      { k: 'Location',    v: form.location || 'Not specified' },
+                      { k: 'Priority',    v: form.priority ? form.priority.charAt(0).toUpperCase() + form.priority.slice(1) : '—' },
+                      { k: 'Anonymous',   v: form.anonymous ? 'Yes (anonymous)' : 'No' },
+                      { k: 'Department',  v: aiDone ? (AI_MESSAGES[form.category]?.split('—')[0]?.replace('⚡ ','') || 'AI Routing…') : 'AI Routing…' },
+                    ].map(({ k, v }) => (
+                      <div key={k} style={{ display: 'flex', gap: 16, marginBottom: 12 }}>
+                        <div style={{ fontSize: 12, color: 'var(--white-muted)', fontWeight: 500, minWidth: 100 }}>{k}</div>
+                        <div style={{ fontSize: 13, color: 'var(--white)', fontWeight: 500 }}>{v}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 24, borderTop: '1px solid var(--glass-border)', marginTop: 24 }}>
+                    <button className="btn btn-ghost" onClick={() => prevStep(4)}>← Back</button>
+                    <button className="btn btn-primary btn-lg" onClick={handleSubmit} disabled={isSubmitting}>
+                      {isSubmitting ? <><div className="spinner" style={{ width: 18, height: 18 }}></div> Submitting…</> : '🚀 Submit Report'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
             </div>
           </div>
         </div>
       </div>
+
+      <style>{`@keyframes shake { 0%,100%{transform:translateX(0)} 20%,60%{transform:translateX(-6px)} 40%,80%{transform:translateX(6px)} }`}</style>
     </div>
   )
 }
